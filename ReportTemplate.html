@@ -1,0 +1,1823 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AimTrace · AI 练枪轨迹复盘报告</title>
+<style>
+  :root {
+    --bg: #080d15;
+    --bg-glow: radial-gradient(circle at 12% 8%, rgba(16,185,129,.12), transparent 36%),
+               radial-gradient(circle at 88% 12%, rgba(34,211,238,.10), transparent 34%);
+    --card: #111927;
+    --card-2: #162234;
+    --border: #233248;
+    --border-strong: #324766;
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --emerald: #10b981;
+    --emerald-soft: rgba(16,185,129,.13);
+    --cyan: #22d3ee;
+    --cyan-soft: rgba(34,211,238,.12);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,.13);
+    --coral: #f43f5e;
+    --coral-soft: rgba(244,63,94,.13);
+    --indigo: #818cf8;
+    --indigo-soft: rgba(129,140,248,.13);
+    --canvas-bg: #0b121e;
+    --grid-line: rgba(148,163,184,.12);
+    --shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+  [data-theme="light"] {
+    --bg: #f1f5f3;
+    --bg-glow: radial-gradient(circle at 12% 8%, rgba(16,185,129,.09), transparent 38%),
+               radial-gradient(circle at 88% 12%, rgba(14,165,233,.08), transparent 36%);
+    --card: #ffffff;
+    --card-2: #f7faf9;
+    --border: #d8e3df;
+    --border-strong: #b6c9c2;
+    --ink: #0f2422;
+    --muted: #4b6360;
+    --dim: #738a87;
+    --emerald: #059669;
+    --emerald-soft: rgba(5,150,105,.10);
+    --cyan: #0284c7;
+    --cyan-soft: rgba(2,132,199,.10);
+    --amber: #d97706;
+    --amber-soft: rgba(217,119,6,.11);
+    --coral: #e11d48;
+    --coral-soft: rgba(225,29,72,.10);
+    --indigo: #4f46e5;
+    --indigo-soft: rgba(79,70,229,.10);
+    --canvas-bg: #f5faf8;
+    --grid-line: rgba(15,36,34,.09);
+    --shadow: 0 8px 24px rgba(15,36,34,.06);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    background-image: var(--bg-glow);
+    background-attachment: fixed;
+    color: var(--ink);
+    font: 14.5px/1.6 "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width: min(1160px, calc(100% - 36px)); margin: 28px auto 64px; }
+  h1,h2,h3,h4,p { margin: 0; }
+
+  /* Header */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding-bottom: 20px; margin-bottom: 22px; border-bottom: 1px solid var(--border);
+  }
+  .brand-wrap { display: flex; align-items: center; gap: 14px; }
+  .brand-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: linear-gradient(135deg, #102538, #0c1726);
+    border: 1px solid rgba(34,211,238,.45);
+    display: grid; place-items: center; flex-shrink: 0;
+    box-shadow: 0 0 20px rgba(34,211,238,.18);
+  }
+  .brand-title { font-size: clamp(22px, 3vw, 30px); font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+  .brand-sub { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+    border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card); color: var(--ink);
+  }
+  .chip.cyan { background: var(--cyan-soft); border-color: rgba(34,211,238,.35); color: var(--cyan); }
+  .chip.emerald { background: var(--emerald-soft); border-color: rgba(16,185,129,.35); color: var(--emerald); }
+  .chip.amber { background: var(--amber-soft); border-color: rgba(245,158,11,.35); color: var(--amber); }
+  .chip.coral { background: var(--coral-soft); border-color: rgba(244,63,94,.35); color: var(--coral); }
+
+  button, select {
+    font: inherit; color: var(--ink); background: var(--card-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px;
+    transition: all .15s ease;
+  }
+  button { cursor: pointer; }
+  button:hover:enabled { border-color: var(--cyan); background: var(--card); }
+  button:disabled { opacity: .4; cursor: default; }
+  button[aria-pressed="true"], button.active {
+    background: var(--emerald-soft); color: var(--emerald); border-color: var(--emerald); font-weight: 600;
+  }
+
+  /* Card Base */
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 20px 22px; box-shadow: var(--shadow);
+  }
+  .section { margin-bottom: 20px; }
+  .section-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .section-title { font-size: 18px; font-weight: 750; display: flex; align-items: center; gap: 8px; }
+  .section-sub { color: var(--muted); font-size: 13px; }
+
+  /* Hero Grid */
+  .hero-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-bottom: 20px; }
+  .score-hero { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+  .ring-box { position: relative; width: 144px; height: 144px; flex-shrink: 0; }
+  .ring-box svg { width: 144px; height: 144px; transform: rotate(-90deg); }
+  .ring-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+  }
+  .ring-score { font-size: 38px; font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; }
+  .ring-grade {
+    margin-top: 5px; font-size: 12.5px; font-weight: 750; padding: 2px 10px;
+    border-radius: 999px; background: var(--emerald-soft); color: var(--emerald);
+  }
+  .hero-info { flex: 1; min-width: 210px; }
+  .hero-info h2 { font-size: 20px; font-weight: 800; margin-bottom: 6px; }
+  .hero-desc { color: var(--muted); font-size: 13.5px; margin-bottom: 14px; }
+  .kpi-mini { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .kpi-box {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+  }
+  .kpi-box small { display: block; color: var(--muted); font-size: 12px; }
+  .kpi-box strong { display: block; font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .radar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #radar { width: 100%; max-width: 340px; height: 230px; display: block; }
+
+  /* 6-Project Scores Grid */
+  .scores-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .score-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 15px 16px; display: flex; flex-direction: column; gap: 8px;
+    transition: transform .15s ease, border-color .15s ease;
+  }
+  .score-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+  .score-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .score-name { font-weight: 750; font-size: 15.5px; }
+  .score-sub { color: var(--dim); font-size: 12px; }
+  .score-num-wrap { text-align: right; }
+  .score-num { font-size: 24px; font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; }
+  .grade-pill {
+    display: inline-block; margin-left: 5px; font-size: 11px; font-weight: 800;
+    padding: 1px 7px; border-radius: 6px; vertical-align: middle;
+  }
+  .bar-track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .6s ease; }
+  .score-metric-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
+  .score-metric-row b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .score-desc { font-size: 12.8px; color: var(--muted); line-height: 1.5; }
+
+  /* Coach Section */
+  .trajectory-banner {
+    background: linear-gradient(135deg, var(--cyan-soft), var(--emerald-soft));
+    border: 1px solid rgba(34,211,238,.32); border-radius: 13px;
+    padding: 15px 18px; margin-bottom: 16px;
+  }
+  .banner-label {
+    font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--cyan); margin-bottom: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .trajectory-text { font-size: 14.5px; line-height: 1.65; color: var(--ink); }
+
+  .coach-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .coach-block {
+    border-radius: 13px; padding: 16px 18px; border: 1px solid var(--border); background: var(--card-2);
+  }
+  .coach-block.encourage {
+    border-color: rgba(16,185,129,.38);
+    background: linear-gradient(180deg, rgba(16,185,129,.09), var(--card-2) 60%);
+  }
+  .coach-block.issues {
+    border-color: rgba(245,158,11,.38);
+    background: linear-gradient(180deg, rgba(245,158,11,.08), var(--card-2) 60%);
+  }
+  .block-title { font-size: 15.5px; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .encourage .block-title { color: var(--emerald); }
+  .issues .block-title { color: var(--amber); }
+
+  .item-stack { display: flex; flex-direction: column; gap: 10px; }
+  .coach-item {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .coach-item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+  .coach-item-title { font-weight: 750; font-size: 14px; }
+  .coach-item-body { font-size: 13px; color: var(--muted); line-height: 1.58; }
+  .shot-jumps { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .jump-btn {
+    font-size: 12px; padding: 3px 9px; border-radius: 6px;
+    background: var(--amber-soft); border: 1px solid rgba(245,158,11,.35); color: var(--amber);
+    font-weight: 600;
+  }
+  .jump-btn:hover { background: var(--amber); color: #090e16; border-color: var(--amber); }
+
+  /* Advice List */
+  .advice-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }
+  .advice-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    display: flex; gap: 12px; align-items: flex-start;
+  }
+  .step-badge {
+    width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
+    background: var(--indigo-soft); border: 1px solid rgba(129,140,248,.4); color: var(--indigo);
+    display: grid; place-items: center; font-weight: 850; font-size: 13px;
+  }
+  .advice-title { font-weight: 750; font-size: 14.5px; margin-bottom: 4px; }
+  .advice-detail { font-size: 13px; color: var(--muted); line-height: 1.58; }
+  .advice-cue {
+    margin-top: 7px; font-size: 12.3px; color: var(--cyan); font-weight: 600;
+    background: var(--cyan-soft); padding: 4px 9px; border-radius: 6px; display: inline-block;
+  }
+  .goal-bar {
+    background: linear-gradient(90deg, rgba(16,185,129,.14), rgba(34,211,238,.12));
+    border: 1px solid rgba(16,185,129,.35); border-radius: 11px;
+    padding: 12px 16px; font-weight: 700; font-size: 14px; color: var(--ink);
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  /* Recommended Drills */
+  .drills-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 18px; }
+  .drill-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px; padding: 16px 17px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .drill-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .platform-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px;
+  }
+  .platform-tag { font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 5px; flex-shrink: 0; }
+  .platform-tag.kv { background: rgba(245,158,11,.16); color: var(--amber); }
+  .platform-tag.al { background: rgba(34,211,238,.16); color: var(--cyan); }
+  .scenario-name { font-weight: 750; font-size: 13.5px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .copy-btn { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
+  .drill-reason { font-size: 12.8px; color: var(--muted); }
+  .drill-method { font-size: 12.8px; color: var(--ink); background: var(--card); border-left: 3px solid var(--emerald); padding: 7px 10px; border-radius: 0 7px 7px 0; }
+
+  .routine-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; }
+  .routine-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 13px;
+  }
+  .routine-phase { font-size: 12px; font-weight: 800; color: var(--emerald); display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .routine-sc { font-size: 12.5px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+  .routine-focus { font-size: 12px; color: var(--muted); line-height: 1.48; }
+
+  /* Tension & Grip Modules */
+  .tension-hero {
+    display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: stretch; margin-bottom: 16px;
+  }
+  .tension-meter-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 16px 18px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+  }
+  .tension-num { font-size: 42px; font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .tension-bar-wrap { width: 100%; margin: 12px 0 8px; }
+  .tension-bar-bg {
+    height: 10px; border-radius: 999px; position: relative;
+    background: linear-gradient(90deg, #10b981 0%, #22d3ee 32%, #f59e0b 65%, #f43f5e 100%);
+  }
+  .tension-pointer {
+    position: absolute; top: -4px; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--ink); transform: translateX(-50%);
+    box-shadow: 0 2px 10px rgba(0,0,0,.45); transition: left .6s cubic-bezier(.22,1,.36,1);
+  }
+  .tension-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 5px; }
+  .tension-verdict-box {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+  }
+  .tension-signals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .tsig-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .tsig-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .tsig-name { font-size: 13px; font-weight: 750; }
+  .tsig-val { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tsig-desc { font-size: 11.8px; color: var(--muted); line-height: 1.45; }
+
+  .seg-heat-wrap { margin-bottom: 14px; background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; }
+  .seg-bars { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-top: 8px; height: 52px; align-items: end; }
+  .seg-col { display: flex; flex-direction: column; align-items: center; gap: 3px; height: 100%; justify-content: flex-end; }
+  .seg-fill { width: 100%; border-radius: 5px 5px 2px 2px; min-height: 6px; transition: height .4s ease; }
+  .seg-lbl { font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .relax-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .relax-item {
+    background: var(--card-2); border: 1px solid var(--border); border-left: 3px solid var(--cyan);
+    border-radius: 0 10px 10px 0; padding: 10px 13px; font-size: 12.8px; color: var(--ink); line-height: 1.55;
+  }
+
+  /* Grip Selector Grid */
+  .grip-legend {
+    display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.2px; color: var(--muted);
+    margin-bottom: 12px; padding: 8px 12px; background: var(--card-2); border: 1px solid var(--border); border-radius: 9px;
+  }
+  .grip-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .grip-card {
+    background: var(--card-2); border: 1.5px solid var(--border); border-radius: 13px;
+    padding: 12px 12px 13px; cursor: pointer; text-align: left; color: var(--ink);
+    display: flex; flex-direction: column; gap: 7px; transition: all .16s ease;
+  }
+  .grip-card:hover { border-color: var(--cyan); transform: translateY(-2px); }
+  .grip-card.selected {
+    border-color: var(--emerald);
+    background: linear-gradient(180deg, var(--emerald-soft), var(--card-2) 65%);
+    box-shadow: 0 0 0 1px rgba(16,185,129,.35), 0 8px 20px rgba(16,185,129,.12);
+  }
+  .grip-svg-box {
+    width: 100%; height: 96px; border-radius: 9px; background: var(--canvas-bg);
+    border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .grip-title-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .grip-name { font-weight: 800; font-size: 14px; }
+  .grip-en { font-size: 11px; color: var(--dim); }
+  .grip-brief { font-size: 12px; color: var(--muted); line-height: 1.42; }
+
+  .grip-analysis-panel {
+    background: var(--card-2); border: 1px solid var(--border-strong); border-radius: 14px;
+    padding: 18px 20px; display: grid; grid-template-columns: 1fr 1.35fr; gap: 18px;
+  }
+  .grip-meta-list { display: grid; grid-template-columns: 82px 1fr; gap: 7px 10px; font-size: 13px; margin-top: 10px; }
+  .grip-meta-list dt { color: var(--dim); font-weight: 650; }
+  .grip-meta-list dd { margin: 0; color: var(--ink); }
+  .grip-diag-stack { display: flex; flex-direction: column; gap: 10px; }
+  .grip-diag-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px;
+    font-size: 13px; line-height: 1.58; color: var(--muted);
+  }
+  .grip-diag-box strong { color: var(--ink); display: block; margin-bottom: 3px; font-size: 13.5px; }
+
+  /* Speed & Trajectory Viewer */
+  .controls-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .canvas { width: 100%; display: block; border-radius: 10px; }
+  #speed { height: 155px; cursor: crosshair; background: var(--canvas-bg); border: 1px solid var(--border); }
+  .range-row { margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+  input[type="range"] { flex: 1; accent-color: var(--emerald); }
+  .time-out { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 70px; text-align: right; font-weight: 600; }
+
+  .viewer { display: grid; grid-template-columns: minmax(0, 1fr) 265px; gap: 18px; margin-top: 12px; }
+  #path { height: 340px; background: var(--canvas-bg); border: 1px solid var(--border); }
+  .legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12.3px; color: var(--muted); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .details {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 15px 16px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .details dl { margin: 10px 0 14px; display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; font-size: 13px; }
+  .details dt { color: var(--muted); }
+  .details dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .play-row { display: flex; gap: 8px; }
+  .play-row button { flex: 1; }
+  .play-row select { width: 92px; }
+
+  details.notes {
+    margin-top: 18px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 16px; font-size: 13px; color: var(--muted);
+  }
+  details.notes summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+  details.notes p { margin-top: 8px; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 920px) {
+    .hero-grid, .coach-cols, .drills-grid, .advice-grid, .tension-hero, .grip-analysis-panel, .relax-list { grid-template-columns: 1fr; }
+    .scores-grid, .tension-signals { grid-template-columns: repeat(2, 1fr); }
+    .grip-grid { grid-template-columns: repeat(2, 1fr); }
+    .routine-grid { grid-template-columns: repeat(2, 1fr); }
+    .viewer { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 580px) {
+    main { width: calc(100% - 20px); margin-top: 16px; }
+    .scores-grid, .routine-grid, .tension-signals, .grip-grid { grid-template-columns: 1fr; }
+    #path { height: 265px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+          <path d="M5 26 C10 20, 13 18, 16 16" stroke="#10b981" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="8.5" stroke="#22d3ee" stroke-width="2"/>
+          <path d="M16 4V9M16 23V28M4 16H9M23 16H28" stroke="#22d3ee" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="2.6" fill="#f59e0b"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">AimTrace 练枪轨迹复盘</h1>
+        <p id="sourceMeta" class="brand-sub"></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="styleChip" class="chip cyan"></span>
+      <button id="themeBtn" type="button">切换浅色模式</button>
+    </div>
+  </header>
+
+  <!-- Hero: Overall Rating + 6-Dim Radar -->
+  <section class="hero-grid">
+    <div class="card score-hero">
+      <div class="ring-box">
+        <svg viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" fill="none" stroke="var(--border)" stroke-width="10"/>
+          <circle id="overallArc" cx="60" cy="60" r="50" fill="none" stroke="var(--emerald)" stroke-width="10"
+            stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+        </svg>
+        <div class="ring-center">
+          <div id="overallScore" class="ring-score">--</div>
+          <div id="overallGrade" class="ring-grade">--</div>
+        </div>
+      </div>
+      <div class="hero-info">
+        <h2 id="heroTitle">综合瞄准能力评估</h2>
+        <p id="heroDesc" class="hero-desc"></p>
+        <div class="kpi-mini">
+          <div class="kpi-box"><small>录制时长</small><strong id="kpiDuration">--</strong></div>
+          <div class="kpi-box"><small>有效定位 / 点击</small><strong id="kpiClicks">--</strong></div>
+          <div class="kpi-box"><small>路径直度中位数</small><strong id="kpiEff">--</strong></div>
+          <div class="kpi-box"><small>移动到点击 · 中位数</small><strong id="kpiDur">--</strong></div>
+        </div>
+      </div>
+    </div>
+    <div class="card radar-wrap">
+      <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <h3 style="font-size:15px;font-weight:750">六维能力雷达图</h3>
+        <span style="font-size:12px;color:var(--muted)">满分 100 分</span>
+      </div>
+      <canvas id="radar" role="img" aria-label="六维瞄准能力雷达图"></canvas>
+    </div>
+  </section>
+
+  <!-- Feature 1: Per-Project Scores -->
+  <section class="card section">
+    <div class="section-head">
+      <h2 class="section-title">📊 各项目专项评分</h2>
+      <span class="section-sub">基于原生鼠标轨迹拆解的 6 项核心瞄准基本功得分</span>
+    </div>
+    <div id="scoreGrid" class="scores-grid"></div>
+  </section>
+
+  <!-- Feature 2: AI Coach (Trajectory Recognition -> Encouragement FIRST -> Problem Analysis -> Training Advice) -->
+  <section class="card section">
+    <div class="section-head">
+      <h2 class="section-title">🎯 轨迹教练深度复盘</h2>
+      <span class="section-sub">轨迹识别 → 先肯定优势 → 再拆解问题 → 给出练枪建议</span>
+    </div>
+    <div class="trajectory-banner">
+      <div class="banner-label">
+        <span>① 轨迹模式识别</span>
+        <span id="profileBadges" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
+      </div>
+      <p id="trajectorySummary" class="trajectory-text"></p>
+    </div>
+
+    <div class="coach-cols">
+      <div class="coach-block encourage">
+        <div class="block-title">✨ ② 亮点与鼓励 · 做得很棒的地方</div>
+        <div id="encourageList" class="item-stack"></div>
+      </div>
+      <div class="coach-block issues">
+        <div class="block-title">🔍 ③ 问题分析 · 核心提分突破口</div>
+        <div id="issueList" class="item-stack"></div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:10px;font-weight:800;font-size:15.5px;color:var(--cyan)">🚀 ④ 针对性练枪建议</div>
+    <div id="adviceGrid" class="advice-grid"></div>
+    <div class="goal-bar">
+      <span style="font-size:18px">🏁</span>
+      <span id="nextGoal"></span>
+    </div>
+  </section>
+
+  <!-- Feature 4: Hand Tension / Over-Gripping Detection -->
+  <section class="card section" id="tensionSection">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">💆 手部紧张度与绷紧过度检测</h2>
+        <span class="section-sub">通过高频微颤、点按压抖、急停反弹、粘滞尖峰与后半程漂移判断本次是否手部绷紧过度</span>
+      </div>
+      <span id="tensionTopChip" class="chip emerald"></span>
+    </div>
+
+    <div class="tension-hero">
+      <div class="tension-meter-card">
+        <div style="font-size:12.5px;color:var(--muted);font-weight:650">综合手部紧张指数</div>
+        <div id="tensionNum" class="tension-num">--</div>
+        <div id="tensionLabel" class="chip" style="margin-top:8px"></div>
+        <div class="tension-bar-wrap">
+          <div class="tension-bar-bg">
+            <div id="tensionPtr" class="tension-pointer" style="left:20%"></div>
+          </div>
+          <div class="tension-scale"><span>0 松弛</span><span>35 正常</span><span>65 绷紧</span><span>100 死捏</span></div>
+        </div>
+      </div>
+      <div class="tension-verdict-box">
+        <div>
+          <div style="font-size:13px;font-weight:800;color:var(--cyan);margin-bottom:6px">📋 本轮手部发力状态判定</div>
+          <p id="tensionVerdict" style="font-size:14px;line-height:1.68;color:var(--ink)"></p>
+        </div>
+        <div class="seg-heat-wrap" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)">
+            <span style="font-weight:700;color:var(--ink)">全程 10 段紧张度走势（开局 → 收尾）</span>
+            <span>柱子越高/越红表示该时段手部越紧绷</span>
+          </div>
+          <div id="segBars" class="seg-bars"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tensionSignals" class="tension-signals"></div>
+
+    <div style="margin-bottom:8px;font-size:14px;font-weight:750;color:var(--emerald)">🌿 降张力与手部放松处方</div>
+    <div id="relaxList" class="relax-list"></div>
+  </section>
+
+  <!-- Feature 5: Detailed Mouse Grip Selector (8 Grips with Dual-View Illustrations) & Analysis -->
+  <section class="card section" id="gripSection">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">✋ 鼠标握法图解与专属轨迹分析</h2>
+        <span class="section-sub">对照下方【俯视接触区 + 侧视指弓】示意图点击选择你的实际握法，即时结合本轮轨迹生成专属诊断</span>
+      </div>
+      <span id="selectedGripChip" class="chip cyan"></span>
+    </div>
+
+    <div class="grip-legend">
+      <span><i class="dot" style="background:#22d3ee"></i>青色色块 = 掌心 / 掌根 / 鱼际贴合接触区</span>
+      <span><i class="dot" style="background:#10b981"></i>翠绿圆点 = 指尖发力与按键触点</span>
+      <span><i class="dot" style="background:#f59e0b"></i>橙色箭头 / 光环 = 内扣夹持力 / 关键支点</span>
+      <span><span style="display:inline-block;width:14px;border-top:1.5px dashed var(--dim);vertical-align:middle;margin-right:5px"></span>虚线空隙 = 掌心悬空区域</span>
+    </div>
+
+    <div id="gripGrid" class="grip-grid"></div>
+    <div id="gripAnalysisPanel" class="grip-analysis-panel"></div>
+  </section>
+
+  <!-- Feature 3: Recommended Training Scenarios & 20-Min Routine -->
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">🎮 建议练习的项目（KovaaK’s &amp; Aimlabs）</h2>
+        <span class="section-sub">根据你的短板维度精准匹配的高效场景 · 支持一键复制场景名</span>
+      </div>
+      <div class="controls-bar" style="margin:0" id="platformFilter">
+        <button type="button" data-plat="all" class="active">全部平台</button>
+        <button type="button" data-plat="kv">仅 KovaaK’s</button>
+        <button type="button" data-plat="al">仅 Aimlabs</button>
+      </div>
+    </div>
+    <div id="drillsGrid" class="drills-grid"></div>
+
+    <div style="margin:6px 0 10px;font-weight:750;font-size:15px">⏱️ 今日 20 分钟定制练枪课表</div>
+    <div id="routineGrid" class="routine-grid"></div>
+  </section>
+
+  <!-- Speed Timeline -->
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">⚡ 全程鼠标移动速度曲线</h2>
+        <span class="section-sub">单位：鼠标计数/秒 · 底部竖线为点击时刻 · 点击曲线或拖动滑条定位轨迹</span>
+      </div>
+    </div>
+    <canvas class="canvas" id="speed" role="img" aria-label="全程鼠标移动速度曲线"></canvas>
+    <div class="range-row">
+      <label for="time" style="color:var(--muted);font-size:13px">时间定位</label>
+      <input type="range" id="time" min="0" value="0">
+      <output for="time" class="time-out" id="seekText">0.0 秒</output>
+    </div>
+  </section>
+
+  <!-- Trajectory Replay Studio -->
+  <section class="card section" id="replaySection">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">🔬 轨迹回放实验室</h2>
+        <span class="section-sub">颜色代表瞬时速度（青绿=慢速微调 → 橙红=高速大甩），虚线为理想直线路径</span>
+      </div>
+      <div class="controls-bar" style="margin:0">
+        <button id="shotMode" type="button" aria-pressed="true">按点击回放</button>
+        <button id="trackMode" type="button" aria-pressed="false">按时间片段</button>
+      </div>
+    </div>
+
+    <div id="shotControls">
+      <div class="controls-bar" id="shotFilters">
+        <button type="button" data-filter="all" class="active">全部点击</button>
+        <button type="button" data-filter="bad">仅看明显过冲</button>
+        <button type="button" data-filter="warn">弧线 / 末段急点</button>
+        <button type="button" data-filter="good">利落直击</button>
+      </div>
+      <div class="controls-bar">
+        <button id="previous" type="button" aria-label="上一发">← 上一发</button>
+        <select id="shot" aria-label="选择点击" style="min-width:250px;flex:1;max-width:440px"></select>
+        <button id="next" type="button" aria-label="下一发">下一发 →</button>
+      </div>
+    </div>
+    <p id="trackNote" class="section-sub" hidden style="margin-bottom:8px">显示当前时间滑块前后 1.5 秒内的连续移动轨迹。</p>
+
+    <div class="viewer">
+      <div>
+        <canvas class="canvas" id="path" role="img" aria-label="单发鼠标轨迹回放"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#10b981"></i>起点</span>
+          <span><i class="dot" style="background:#f43f5e"></i>终点 / 点击</span>
+          <span><i class="dot" style="background:#f59e0b"></i>过冲最远点</span>
+          <span><span style="display:inline-block;width:16px;border-top:1.5px dashed var(--dim);vertical-align:middle;margin-right:5px"></span>理想直线</span>
+        </div>
+      </div>
+      <aside class="details">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <h3 id="detailTitle" style="font-size:16px;font-weight:800"></h3>
+            <span id="detailTag" class="chip" style="padding:2px 9px;font-size:11.5px"></span>
+          </div>
+          <dl id="detailStats" aria-live="polite"></dl>
+        </div>
+        <div class="play-row">
+          <button id="play" type="button" class="active">▶ 播放轨迹</button>
+          <select id="playSpeed" aria-label="回放倍速">
+            <option value="0.25">0.25x 慢放</option>
+            <option value="0.5" selected>0.5x 细看</option>
+            <option value="1">1.0x 原速</option>
+          </select>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <details class="notes">
+    <summary>指标算法与训练对照说明</summary>
+    <p>轨迹数据来自 Windows 原生鼠标输入（Raw Input），单位为鼠标计数（counts），横纵等比例绘制。建议固定鼠标 DPI、灵敏度与同一训练场景进行跨轮次对比。</p>
+    <p>路径直度 = 净位移 ÷ 路径总长；过冲回拉量 = 沿起点到终点方向超过终点的最远投影距离；末段急点统计点击前 50 毫秒内移动占比 ≥ 20% 的长距离定位；跟枪平滑度基于 20ms 时间窗内连续移动段的速度变异系数与加速度尖峰评估。</p>
+    <p>原生鼠标输入不读取游戏内存（100% 安全防封，无任何反作弊风险），因此不包含游戏内靶心坐标或命中率。评分与建议聚焦于纯手部动作力学与控枪质感。</p>
+  </details>
+</main>
+
+<script>
+'use strict';
+const data = /*__TRACE_DATA__*/null;
+
+const byId = id => document.getElementById(id);
+const fmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const num = (v, suffix = '') => v == null ? '—' : fmt.format(v) + suffix;
+const pct = v => v == null ? '—' : num(v * 100, '%');
+const elapsed = ms => (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + ' 秒';
+const zeros = [0, 0, 0, 0];
+
+function scoreColor(score) {
+  if (score >= 86) return 'var(--emerald)';
+  if (score >= 76) return 'var(--cyan)';
+  if (score >= 65) return 'var(--amber)';
+  return 'var(--coral)';
+}
+function scoreBg(score) {
+  if (score >= 86) return 'var(--emerald-soft)';
+  if (score >= 76) return 'var(--cyan-soft)';
+  if (score >= 65) return 'var(--amber-soft)';
+  return 'var(--coral-soft)';
+}
+
+// Theme toggle
+const themeBtn = byId('themeBtn');
+themeBtn.addEventListener('click', () => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  themeBtn.textContent = next === 'dark' ? '切换浅色模式' : '切换深色模式';
+  drawRadar();
+  speedChart();
+  trajectory(points.length);
+});
+
+// Populate Header & Hero
+byId('sourceMeta').textContent = [
+  data.source,
+  data.recordedAt,
+  num(data.samples) + ' 条原生样本',
+  data.usefulShots + ' 次有效定位'
+].filter(Boolean).join('  ·  ');
+byId('styleChip').textContent = data.styleLabel || '综合轨迹';
+
+const overall = data.overallScore || 0;
+byId('overallScore').textContent = overall > 0 ? overall : '—';
+byId('overallScore').style.color = overall > 0 ? scoreColor(overall) : 'var(--muted)';
+const gradeEl = byId('overallGrade');
+gradeEl.textContent = (data.overallGrade || '—') + (overall > 0 ? ' 级' : '');
+gradeEl.style.color = scoreColor(overall);
+gradeEl.style.background = scoreBg(overall);
+
+const arc = byId('overallArc');
+const circ = 2 * Math.PI * 50;
+arc.style.stroke = scoreColor(overall);
+requestAnimationFrame(() => {
+  arc.style.transition = 'stroke-dashoffset .85s cubic-bezier(.22,1,.36,1)';
+  arc.style.strokeDashoffset = String(circ * (1 - Math.max(0, Math.min(100, overall)) / 100));
+});
+
+byId('heroTitle').textContent = data.styleLabel || '综合瞄准评估';
+byId('heroDesc').textContent = data.styleDesc || '';
+byId('kpiDuration').textContent = elapsed(data.durationMs || 0);
+byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
+byId('kpiEff').textContent = pct(data.medianEfficiency);
+byId('kpiDur').textContent = num(data.medianDurationMs, ' ms');
+
+// Render 6-Project Score Cards
+const scoreGrid = byId('scoreGrid');
+for (const item of (data.scoreItems || [])) {
+  const col = scoreColor(item.score);
+  const bg = scoreBg(item.score);
+  const card = document.createElement('article');
+  card.className = 'score-card';
+  card.innerHTML = `
+    <div class="score-card-top">
+      <div>
+        <div class="score-name"></div>
+        <div class="score-sub"></div>
+      </div>
+      <div class="score-num-wrap">
+        <span class="score-num" style="color:${col}">${item.score}</span>
+        <span class="grade-pill" style="background:${bg};color:${col}">${item.grade}</span>
+      </div>
+    </div>
+    <div class="bar-track"><div class="bar-fill" style="width:${item.score}%;background:${col}"></div></div>
+    <div class="score-metric-row"><span></span><b></b></div>
+    <div class="score-desc"></div>
+  `;
+  card.querySelector('.score-name').textContent = item.name;
+  card.querySelector('.score-sub').textContent = item.subtitle;
+  card.querySelector('.score-metric-row span').textContent = item.metricLabel;
+  card.querySelector('.score-metric-row b').textContent = item.metricValue;
+  card.querySelector('.score-desc').textContent = item.summary;
+  scoreGrid.append(card);
+}
+
+// Render Coach Section
+const coach = data.coach || {};
+byId('trajectorySummary').textContent = coach.trajectorySummary || '';
+const badgeWrap = byId('profileBadges');
+for (const b of (coach.profileBadges || [])) {
+  const s = document.createElement('span');
+  s.className = 'chip emerald';
+  s.style.padding = '2px 9px';
+  s.style.fontSize = '11.5px';
+  s.textContent = b;
+  badgeWrap.append(s);
+}
+
+const encList = byId('encourageList');
+for (const h of (coach.encouragements || [])) {
+  const div = document.createElement('div');
+  div.className = 'coach-item';
+  div.innerHTML = `<div class="coach-item-head"><span class="coach-item-title"></span><span class="chip emerald" style="padding:2px 8px;font-size:11.5px"></span></div><div class="coach-item-body"></div>`;
+  div.querySelector('.coach-item-title').textContent = h.title;
+  div.querySelector('.chip').textContent = h.badge;
+  div.querySelector('.coach-item-body').textContent = h.detail;
+  encList.append(div);
+}
+
+const issList = byId('issueList');
+for (const iss of (coach.issues || [])) {
+  const div = document.createElement('div');
+  div.className = 'coach-item';
+  const sevClass = iss.severity === 'high' ? 'coral' : (iss.severity === 'medium' ? 'amber' : 'cyan');
+  div.innerHTML = `<div class="coach-item-head"><span class="coach-item-title"></span><span class="chip ${sevClass}" style="padding:2px 8px;font-size:11.5px"></span></div><div class="coach-item-body"></div>`;
+  div.querySelector('.coach-item-title').textContent = iss.title;
+  div.querySelector('.chip').textContent = iss.metric || '';
+  div.querySelector('.coach-item-body').textContent = iss.detail;
+  if (iss.exampleShots && iss.exampleShots.length) {
+    const jumps = document.createElement('div');
+    jumps.className = 'shot-jumps';
+    for (const numShot of iss.exampleShots) {
+      const idx = (data.shots || []).findIndex(s => s.number === numShot);
+      if (idx < 0) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'jump-btn';
+      btn.textContent = '查看第 #' + numShot + ' 发轨迹 →';
+      btn.addEventListener('click', () => jumpToShotNumber(numShot));
+      jumps.append(btn);
+    }
+    if (jumps.children.length) div.append(jumps);
+  }
+  issList.append(div);
+}
+
+const advGrid = byId('adviceGrid');
+for (const a of (coach.advice || [])) {
+  const div = document.createElement('div');
+  div.className = 'advice-card';
+  div.innerHTML = `<div class="step-badge"></div><div><div class="advice-title"></div><div class="advice-detail"></div><div class="advice-cue"></div></div>`;
+  div.querySelector('.step-badge').textContent = a.step;
+  div.querySelector('.advice-title').textContent = a.title;
+  div.querySelector('.advice-detail').textContent = a.detail;
+  div.querySelector('.advice-cue').textContent = a.cue;
+  advGrid.append(div);
+}
+byId('nextGoal').textContent = coach.nextSessionGoal || '';
+
+// =========================================================================
+// Feature 4: Hand Tension / Over-Gripping Diagnostics
+// =========================================================================
+function tensionColor(val) {
+  if (val <= 32) return 'var(--emerald)';
+  if (val <= 54) return 'var(--cyan)';
+  if (val <= 74) return 'var(--amber)';
+  return 'var(--coral)';
+}
+function tensionChipClass(level) {
+  if (level === 'relaxed') return 'emerald';
+  if (level === 'mild') return 'cyan';
+  if (level === 'high') return 'amber';
+  return 'coral';
+}
+
+const tension = data.tension || { index: 0, level: 'relaxed', label: '待分析', verdict: '', signals: [], segmentTension: [], relaxationTips: [] };
+const tCol = tensionColor(tension.index || 0);
+byId('tensionNum').textContent = tension.index > 0 ? tension.index : '—';
+byId('tensionNum').style.color = tCol;
+const tLbl = byId('tensionLabel');
+tLbl.className = 'chip ' + tensionChipClass(tension.level);
+tLbl.textContent = tension.label || '—';
+const tTop = byId('tensionTopChip');
+tTop.className = 'chip ' + tensionChipClass(tension.level);
+tTop.textContent = tension.isOverTense ? '检测到手部偏紧 · 建议降力' : '手部张力正常 · 未见明显死捏';
+byId('tensionPtr').style.left = Math.max(4, Math.min(96, tension.index || 0)) + '%';
+byId('tensionVerdict').textContent = tension.verdict || '';
+
+const segBars = byId('segBars');
+(tension.segmentTension || []).forEach((v, idx) => {
+  const col = document.createElement('div');
+  col.className = 'seg-col';
+  const h = Math.max(12, Math.min(100, v));
+  const c = tensionColor(v);
+  col.innerHTML = `<div class="seg-fill" style="height:${h}%;background:${c}" title="第 ${idx + 1} 段：紧张度 ${v}"></div><span class="seg-lbl">${(idx + 1) * 10}%</span>`;
+  segBars.append(col);
+});
+
+const tSigWrap = byId('tensionSignals');
+for (const sig of (tension.signals || [])) {
+  const c = sig.status === 'good' ? 'var(--emerald)' : (sig.status === 'warn' ? 'var(--amber)' : 'var(--coral)');
+  const card = document.createElement('div');
+  card.className = 'tsig-card';
+  card.innerHTML = `
+    <div class="tsig-head"><span class="tsig-name"></span><span class="tsig-val" style="color:${c}"></span></div>
+    <div class="bar-track"><div class="bar-fill" style="width:${sig.score}%;background:${c}"></div></div>
+    <div class="tsig-desc"></div>
+  `;
+  card.querySelector('.tsig-name').textContent = sig.name;
+  card.querySelector('.tsig-val').textContent = sig.valueText;
+  card.querySelector('.tsig-desc').textContent = sig.detail;
+  tSigWrap.append(card);
+}
+
+// =========================================================================
+// Feature 5: 8 Detailed Mouse Grips with Dual-View Top+Side SVG Diagrams
+// =========================================================================
+function buildGripSvg(id) {
+  // Left view (0..86): Top-down mouse outline with contact pads
+  // Right view (94..190): Side profile mouse + finger arch + palm contact vs air gap
+  const mouseTop = `
+    <rect x="20" y="10" width="44" height="74" rx="20" fill="rgba(148,163,184,.08)" stroke="#475569" stroke-width="1.5"/>
+    <line x1="42" y1="10" x2="42" y2="38" stroke="#475569" stroke-width="1.2"/>
+    <line x1="20" y1="38" x2="64" y2="38" stroke="#475569" stroke-width="1.1"/>
+    <rect x="40" y="17" width="4" height="11" rx="2" fill="#64748b"/>
+  `;
+  const mouseSideBase = `
+    <path d="M100 76 L180 76 C178 52, 160 40, 138 41 C116 42, 102 56, 100 76 Z" fill="rgba(148,163,184,.10)" stroke="#475569" stroke-width="1.5"/>
+    <line x1="94" y1="78" x2="186" y2="78" stroke="#334155" stroke-width="1"/>
+  `;
+
+  const topOverlay = {
+    palm: `
+      <ellipse cx="42" cy="58" rx="18" ry="20" fill="rgba(34,211,238,.32)" stroke="#22d3ee" stroke-width="1.2"/>
+      <rect x="26" y="15" width="11" height="24" rx="5" fill="rgba(16,185,129,.35)" stroke="#10b981" stroke-width="1.2"/>
+      <rect x="47" y="15" width="11" height="24" rx="5" fill="rgba(16,185,129,.35)" stroke="#10b981" stroke-width="1.2"/>
+      <circle cx="19" cy="48" r="4" fill="#10b981"/><circle cx="65" cy="48" r="4" fill="#10b981"/>
+    `,
+    relaxed_claw: `
+      <ellipse cx="42" cy="67" rx="16" ry="12" fill="rgba(34,211,238,.32)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="31" cy="23" r="5" fill="#10b981"/><circle cx="53" cy="23" r="5" fill="#10b981"/>
+      <circle cx="19" cy="48" r="4.2" fill="#10b981"/><circle cx="65" cy="46" r="4.2" fill="#10b981"/>
+      <circle cx="64" cy="59" r="3.5" fill="rgba(16,185,129,.65)"/>
+    `,
+    forward_claw: `
+      <ellipse cx="42" cy="56" rx="17" ry="14" fill="rgba(34,211,238,.34)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="31" cy="17" r="4.8" fill="#10b981" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="53" cy="17" r="4.8" fill="#10b981" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="19" cy="39" r="4.5" fill="#f59e0b"/><circle cx="65" cy="39" r="4.5" fill="#f59e0b"/>
+    `,
+    back_claw: `
+      <ellipse cx="42" cy="76" rx="14" ry="7" fill="rgba(34,211,238,.34)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="42" cy="54" r="10" fill="none" stroke="#64748b" stroke-dasharray="3 2" stroke-width="1.1"/>
+      <circle cx="31" cy="29" r="4.6" fill="#10b981"/><circle cx="53" cy="29" r="4.6" fill="#10b981"/>
+      <circle cx="19" cy="54" r="4.2" fill="#10b981"/><circle cx="65" cy="54" r="4.2" fill="#10b981"/>
+    `,
+    pincer_claw: `
+      <ellipse cx="52" cy="70" rx="11" ry="10" fill="rgba(34,211,238,.35)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="31" cy="22" r="4.8" fill="#10b981"/><circle cx="53" cy="24" r="4.8" fill="#10b981"/>
+      <circle cx="19" cy="44" r="5" fill="#f59e0b"/><circle cx="65" cy="44" r="5" fill="#f59e0b"/>
+      <path d="M12 44 L17 44 M72 44 L67 44" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>
+      <path d="M22 44 Q42 50 62 44" fill="none" stroke="#f59e0b" stroke-dasharray="3 2" stroke-width="1.2"/>
+    `,
+    tilted_claw: `
+      <g transform="rotate(14 42 48)">
+        <ellipse cx="51" cy="68" rx="12" ry="11" fill="rgba(34,211,238,.34)" stroke="#22d3ee" stroke-width="1.2"/>
+        <circle cx="31" cy="22" r="4.6" fill="#10b981"/><circle cx="53" cy="25" r="4.6" fill="#10b981"/>
+        <circle cx="20" cy="46" r="4.2" fill="#10b981"/><circle cx="64" cy="49" r="4.5" fill="#f59e0b"/>
+      </g>
+      <path d="M56 79 Q68 78 72 68" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/>
+    `,
+    fingertip: `
+      <ellipse cx="42" cy="63" rx="14" ry="14" fill="none" stroke="#64748b" stroke-dasharray="3 2" stroke-width="1.2"/>
+      <text x="42" y="66" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">悬空</text>
+      <circle cx="31" cy="26" r="4.8" fill="#10b981"/><circle cx="53" cy="26" r="4.8" fill="#10b981"/>
+      <circle cx="19" cy="46" r="4.5" fill="#f59e0b"/><circle cx="65" cy="44" r="4.5" fill="#f59e0b"/>
+      <circle cx="64" cy="56" r="3.6" fill="#10b981"/>
+    `,
+    claw_131: `
+      <ellipse cx="42" cy="66" rx="15" ry="12" fill="rgba(34,211,238,.30)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="29" cy="22" r="4.4" fill="#10b981"/>
+      <circle cx="42" cy="21" r="4.4" fill="#f59e0b"/>
+      <circle cx="55" cy="22" r="4.4" fill="#10b981"/>
+      <circle cx="19" cy="47" r="4.2" fill="#10b981"/><circle cx="65" cy="52" r="4.2" fill="#f59e0b"/>
+    `
+  };
+
+  const sideOverlay = {
+    palm: `
+      <path d="M180 68 C168 44, 146 37, 114 49" fill="none" stroke="#10b981" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M144 41 C159 42, 174 52, 179 68" fill="none" stroke="#22d3ee" stroke-width="4.5" stroke-linecap="round" opacity=".7"/>
+      <text x="140" y="22" text-anchor="middle" fill="#94a3b8" font-size="8.5">全掌平贴 · 指平放</text>
+    `,
+    relaxed_claw: `
+      <path d="M179 70 C169 49, 154 34, 136 33 C122 33, 116 44, 112 52" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <path d="M161 48 C170 53, 176 61, 179 71" fill="none" stroke="#22d3ee" stroke-width="4.5" stroke-linecap="round" opacity=".75"/>
+      <text x="140" y="22" text-anchor="middle" fill="#94a3b8" font-size="8.5">下掌贴尾 · 指微弓</text>
+    `,
+    forward_claw: `
+      <path d="M174 62 C164 38, 144 21, 126 24 C115 26, 111 40, 108 55" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <path d="M148 42 C160 44, 170 52, 175 63" fill="none" stroke="#22d3ee" stroke-width="4.5" stroke-linecap="round" opacity=".75"/>
+      <circle cx="108" cy="55" r="3.2" fill="#f59e0b"/>
+      <text x="140" y="16" text-anchor="middle" fill="#94a3b8" font-size="8.5">前压高拱 · 指尖垂直</text>
+    `,
+    back_claw: `
+      <path d="M184 73 C176 52, 160 33, 142 32 C128 32, 122 43, 118 49" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="177" cy="69" r="5" fill="rgba(34,211,238,.55)" stroke="#22d3ee" stroke-width="1.2"/>
+      <path d="M148 48 Q162 48 168 58" fill="none" stroke="#64748b" stroke-dasharray="2.5 2"/>
+      <text x="140" y="20" text-anchor="middle" fill="#94a3b8" font-size="8.5">仅靠尾部 · 掌心留空</text>
+    `,
+    pincer_claw: `
+      <path d="M181 71 C172 47, 152 28, 134 27 C120 27, 115 41, 111 52" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="174" cy="65" r="5.2" fill="rgba(34,211,238,.55)" stroke="#22d3ee" stroke-width="1.2"/>
+      <circle cx="136" cy="56" r="4" fill="#f59e0b"/>
+      <text x="140" y="18" text-anchor="middle" fill="#94a3b8" font-size="8.5">鱼际贴尾 · 侧指内扣</text>
+    `,
+    tilted_claw: `
+      <path d="M180 71 C169 48, 151 32, 134 32 C122 32, 116 42, 113 51" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="172" cy="73" rx="9" ry="4" fill="rgba(245,158,11,.45)" stroke="#f59e0b" stroke-width="1.2"/>
+      <text x="140" y="20" text-anchor="middle" fill="#94a3b8" font-size="8.5">腕部微倾 · 侧缘贴垫</text>
+    `,
+    fingertip: `
+      <path d="M184 56 C168 42, 148 30, 132 32 C120 34, 116 44, 114 51" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <path d="M156 54 L176 54" stroke="#64748b" stroke-dasharray="3 2" stroke-width="1.2"/>
+      <text x="166" y="65" text-anchor="middle" fill="#94a3b8" font-size="8">无接触</text>
+      <text x="140" y="20" text-anchor="middle" fill="#94a3b8" font-size="8.5">掌心全悬空 · 纯指尖</text>
+    `,
+    claw_131: `
+      <path d="M179 70 C168 48, 151 31, 134 31 C122 31, 115 41, 112 51" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="112" cy="51" r="3" fill="#10b981"/>
+      <circle cx="122" cy="45" r="3" fill="#f59e0b"/>
+      <path d="M162 49 C170 54, 176 62, 179 71" fill="none" stroke="#22d3ee" stroke-width="4.2" stroke-linecap="round" opacity=".7"/>
+      <text x="140" y="20" text-anchor="middle" fill="#94a3b8" font-size="8.5">三指置顶 · 左右稳夹</text>
+    `
+  };
+
+  return `<svg viewBox="0 0 194 92" width="100%" height="100%" aria-hidden="true">
+    <line x1="88" y1="10" x2="88" y2="82" stroke="rgba(148,163,184,.18)" stroke-dasharray="2 3"/>
+    ${mouseTop}${topOverlay[id] || ''}
+    ${mouseSideBase}${sideOverlay[id] || ''}
+  </svg>`;
+}
+
+const GRIPS = [
+  {
+    id: 'palm', name: '标准趴握', en: 'Full Palm Grip',
+    brief: '全掌贴合鼠标背部，手指自然平放伸直',
+    contact: '掌心 + 掌根 + 手指全段贴合鼠标背壳',
+    power: '大臂与前臂主导，手腕辅助水平扫动',
+    pros: '长时间练枪最省力，横拉直线与大范围跟枪极其稳健，抗抖动能力最强。',
+    risks: '手指缺少伸缩余量，小目标纵向微调偏慢；容易把手掌重量全压在鼠标上增加静摩擦。',
+    relaxCue: '放松整个手掌的垂直下压力，把鼠标当“轻托”而非“压住”，前臂贴垫平稳滑行。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.tempo < 78) notes.push('你的单次定位耗时偏慢（' + m.durMs + '），趴握因为缺少手指前后伸缩微调空间，小范围修枪往往要靠手腕/手臂整体挪动——建议初段大甩更果断贴近目标，或尝试把掌心微微后撤 5mm 过渡到混合趴抓握。');
+      else notes.push('你的节奏与路径直度表现很亮眼！标准趴握的臂流稳定性正在为你提供非常扎实的直线弹道基础。');
+      if (m.stiction > 42) notes.push('本轮检测到一定程度的下压粘滞尖峰，趴握玩家极易无意识把手掌重力压死在鼠标垫上，刻意减轻掌心下压力 30% 会立刻顺滑很多。');
+      return notes;
+    }
+  },
+  {
+    id: 'relaxed_claw', name: '混合趴抓握', en: 'Relaxed / Palm-Claw',
+    brief: '下掌/掌根贴合尾部，指尖自然微弓不紧抠',
+    contact: '掌根与下掌贴靠尾部，食中指微曲、拇指/无名指轻扶两侧',
+    power: '手臂大甩 + 手腕定位 + 手指轻度微调三段协同',
+    pros: 'FPS 职业圈最均衡的“万金油”握法，兼顾急停稳定性、直线度与纵向微调灵活度。',
+    risks: '进入高强度连续点射时，容易不知不觉从“放松微弓”收紧变成“死抠前抓”，导致握力骤增。',
+    relaxCue: '保持指关节自然微弯而非死抠，拇指与小指只轻触侧裙定位，不要往里挤压。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.stopping < 78) notes.push('本轮急停控枪仍有提升空间（过冲回拉 ' + m.revRate + '）。混合趴抓握最怕“大甩完手腕没及时接管刹车”，刻意用掌根轻触感做刹车锚点，能大幅压低过冲。');
+      else notes.push('你的轨迹与混合趴抓握高度契合！直线度（' + m.eff + '）和微调稳定性（' + m.micro + ' 分）都很稳健，说明手臂与手腕的接力非常顺畅。');
+      if (m.tension >= 50) notes.push('紧张度偏高时，混合趴抓握往往会悄悄滑向紧绷夹持，注意随时检查掌根是否压太死、手指是否越抠越紧。');
+      return notes;
+    }
+  },
+  {
+    id: 'forward_claw', name: '前抓握', en: 'Aggressive Forward Claw',
+    brief: '手掌前压贴背，食中指高拱、指尖垂直点按',
+    contact: '掌心偏前压住中后背，手指大幅拱起以指尖发力',
+    power: '手腕爆发力 + 手指高张力急停锁死',
+    pros: '瞬间甩枪启动极快、点击清脆、急停爆发感极强，非常适合高频快速点射与爆发拉枪。',
+    risks: '高拱手指天然伴随着较高的手背与前臂张力，最容易出现“点击压抖、手部绷紧过度、后半程酸胀”。',
+    relaxCue: '重点放松食指中指第一指节与虎口！高拱是为了姿势支撑而不是用力向下抠按按键。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.tension >= 45 || m.twitch > 40) notes.push('前抓握极易在点击瞬间伴随整手攥紧——本轮轨迹中的点按压抖/紧绷信号提示你需要刻意把“按键发力”与“握持发力”剥离，降低手指拱起的紧绷度。');
+      else notes.push('你用前抓握依然保持了很棒的手部松弛度（紧张度 ' + m.tension + '），这非常难得！继续保持轻拱不死抠的状态。');
+      if (m.stopping < 80) notes.push('前抓握初段速度猛，接近目标时更容易惯性过冲，建议把减速点提前半拍。');
+      return notes;
+    }
+  },
+  {
+    id: 'back_claw', name: '后抓握', en: 'Back / Rear Claw',
+    brief: '仅掌根后沿轻靠鼠标尾部，掌心留出较大空隙',
+    contact: '仅掌根最下沿轻抵尾背，掌心大面积悬空，手指自然前伸微曲',
+    power: '手腕大范围甩动 + 丰富的手指前后回拉空间',
+    pros: '纵向拉枪与上下微调余量极大，手感极其轻盈灵活，适合中低敏快速转火与压枪。',
+    risks: '鼠标中段缺乏掌心阻尼支撑，长距离高速甩枪刹车时容易过冲回拉或末段轻微晃动。',
+    relaxCue: '利用掌根轻贴尾部的“轻触点”做稳定基准，避免因掌心空虚而用拇指/小指拼命夹紧侧裙。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.stopping < 80) notes.push('后抓握因为掌心留空、阻尼较小，高速拉枪很容易像本轮这样出现过冲回拉（' + m.revRate + '）。建议练“刻意欠冲 5% + 手指轻推补齐”，正好发挥后抓握纵向灵活的优势！');
+      else notes.push('你很好地驾驭了后抓握的轻盈特性，急停和直度都控制得很稳，说明你的手指微调掌控力相当在线。');
+      if (m.jitter > 40) notes.push('掌心留空容易在细微定准时产生微颤，可以适当让小鱼际微微轻触垫面增加一点阻尼感。');
+      return notes;
+    }
+  },
+  {
+    id: 'pincer_claw', name: '内扣前抓握', en: 'Pincer / Inward-Pinch Claw',
+    brief: '小鱼际/无名指根轻贴尾部，拇指与无名指内扣夹持',
+    contact: '手掌内侧（小鱼际/掌丘）贴靠尾部，拇指与无名指/小指呈内扣夹鼠状',
+    power: '指尖内扣精细微调 + 手腕快速小角度定位（众多顶级 Aim 玩家常用）',
+    pros: '小目标精细微调和急停锁点精度天花板极高，对对称鼠、收腰鼠操控感极佳。',
+    risks: '【最高风险】拇指与无名指对向“内扣夹紧”时极易不知不觉越捏越死，引发手部绷紧过度、微颤、点按偏移及后半程疲劳！',
+    relaxCue: '【核心放松点】重点松开拇指指肚与无名指侧面的对向夹力！只需 30% 轻夹防滑，绝不把鼠标两侧捏到指节发白。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.micro >= 84) notes.push('你的微调定准高达 ' + m.micro + ' 分！这正是内扣前抓握的最大杀手锏——你的指尖精细定位手感已经非常扎实。');
+      if (m.tension >= 45 || m.jitter > 38 || m.twitch > 38) notes.push('⚠️ 特别提醒（内扣前抓握高发痛点）：检测到本轮存在微颤/点按压抖或紧张上升信号，大概率是拇指与无名指“内扣夹得太紧”导致虎口和前臂僵硬！下轮刻意把侧向夹力减半，精度和耐久度都会暴涨。');
+      else notes.push('最赞的是你用内扣前抓握的同时没有死捏鼠标（紧张度仅 ' + m.tension + '），保持这种“轻夹如捏鸡蛋”的松弛感是冲刺高段位的关键！');
+      if (m.tempo < 78) notes.push('内扣前抓握有时会过于沉迷末段精细修准而拉长单发时间（当前 ' + m.durMs + '），可适当加快第一段大臂/手腕拉枪速度。');
+      return notes;
+    }
+  },
+  {
+    id: 'tilted_claw', name: '倾腕抓握', en: 'Tilted / Carpal Claw',
+    brief: '手腕自然微向外侧倾斜，小鱼际侧缘为支点贴垫',
+    contact: '手腕外倾，小鱼际与小指外侧轻贴鼠标垫，手指呈自然不对称抓握',
+    power: '手腕自然生理弧度横拉 + 手臂辅助大范围转向',
+    pros: '非常符合人体工学自然角度，手腕压力小，中短距离横向扫射与跟枪非常丝滑。',
+    risks: '由于鼠标传感器相对前臂存在偏角，大角度长距离甩枪容易天然带出“香蕉弧线”偏移。',
+    relaxCue: '检查鼠标倾斜角度是否过大，大距离拉枪时让肘部/前臂一起平移，不要死钉着小鱼际支点硬甩圆弧。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.straightness < 84) notes.push('本轮路径直度有改进空间（' + m.eff + '），倾腕抓握最典型的特征就是大距离横拉容易走成弧线！建议在 KovaaK’s 的 ww3t / Pokeball 里刻意让前臂带动走直线，或微调一下握持角度校准传感器水平轴。');
+      else notes.push('你的路径直度达到 ' + m.eff + '，说明你已经完美适应了倾腕角度，横向与斜向拉枪都没有出现明显的传感器偏角画弧！');
+      if (m.smoothness >= 82) notes.push('你的跟枪平滑度高达 ' + m.smoothness + ' 分，充分发挥了倾腕抓握腕部压力小、滑动顺畅的天然优势。');
+      return notes;
+    }
+  },
+  {
+    id: 'fingertip', name: '纯指握', en: 'Pure Fingertip Grip',
+    brief: '掌心完全悬空不接触鼠标，仅靠五指指尖操控',
+    contact: '掌心 100% 悬空，仅拇指、食指、中指、无名指、小指指尖接触鼠标',
+    power: '全维度手指微调 + 手腕高速切换（最适合轻量化小鼠）',
+    pros: '360° 微调自由度与极限反应速度最高，上下拉枪与动态高频切靶上限极高。',
+    risks: '完全没有掌心阻尼缓冲，一旦手部紧张或握力略大，微颤和长距离急停过冲会被成倍放大。',
+    relaxCue: '纯指握对松弛度要求最高！只用指腹轻贴，切忌用指尖“抠住”鼠标，每 2 轮必须松手甩指缓解疲劳。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.jitter > 36 || m.tension >= 48) notes.push('纯指握没有任何掌心阻尼兜底，只要手指稍微发紧就会直接表现为轨迹微颤或过冲。本轮紧张度 ' + m.tension + '，建议刻意放轻五指力度，必要时可检查 DPI/灵敏度是否偏高。');
+      else notes.push('纯指握能打出 ' + m.eff + ' 的直度且紧张度仅 ' + m.tension + '，你的手指独立控制能力非常强悍！');
+      if (m.consistency < 80) notes.push('纯指握在长时间训练中容易因手指疲劳导致后半程波动，建议采用“短轮次 + 间歇放松”节奏保持巅峰稳定性。');
+      return notes;
+    }
+  },
+  {
+    id: 'claw_131', name: '1-3-1 三指抓握', en: '1-3-1 Claw / Hybrid',
+    brief: '食指左键 · 中指滚轮 · 无名指右键，左右稳夹',
+    contact: '顶部三指分控（食/中/无名），拇指左侧 + 小指右侧对称夹持，下掌轻靠尾部',
+    power: '对称平衡夹持 + 独立食指点射，开火与滚轮操作零切换',
+    pros: '左右受力极其对称，点击左键不易带偏鼠标，非常适合需要频繁滚轮跳（CS2/Apex）与高频点射的玩家。',
+    risks: '右侧仅靠小指单指支撑鼠标，长时间练枪小指外侧与手掌右缘容易率先疲劳、发紧。',
+    relaxCue: '注意不要让小指单独死顶右侧裙，让下掌/小鱼际分担一部分稳定支撑，定期拉伸小指与无名指。',
+    fitHint: (m) => {
+      const notes = [];
+      if (m.twitch < 35) notes.push('本轮点击瞬时压抖极低，完美体现了 1-3-1 握法“三指置顶、左右对称不易按歪”的天然结构优势！');
+      else notes.push('虽然 1-3-1 左右对称，但本轮仍检测到一定点击瞬时偏移，检查无名指按右键或小指发力时是否同步用力。');
+      if (m.creep > 2) notes.push('后半程紧张度有抬头趋势，1-3-1 握法最容易先累的是右侧小指，打完 3 轮记得重点放松无名指与小指！');
+      return notes;
+    }
+  }
+];
+
+function getMetricsSnapshot() {
+  const map = {};
+  for (const it of (data.scoreItems || [])) map[it.key] = it.score;
+  const sigMap = {};
+  for (const s of (tension.signals || [])) sigMap[s.key] = s.score;
+  const revPct = data.usefulShots > 0 ? ((data.reverseShots / data.usefulShots) * 100).toFixed(1) + '%' : '—';
+  return {
+    straightness: map.straightness || 0,
+    stopping: map.stopping || 0,
+    micro: map.micro || 0,
+    tempo: map.tempo || 0,
+    smoothness: map.smoothness || 0,
+    consistency: map.consistency || 0,
+    eff: pct(data.medianEfficiency),
+    durMs: num(data.medianDurationMs, ' ms'),
+    revRate: revPct,
+    tension: tension.index || 0,
+    jitter: sigMap.jitter || 0,
+    twitch: sigMap.twitch || 0,
+    stiction: sigMap.stiction || 0,
+    creep: tension.lateCreepPct || 0
+  };
+}
+
+let selectedGripId = (() => {
+  try {
+    const saved = localStorage.getItem('aimtrace_selected_grip');
+    if (saved && GRIPS.some(g => g.id === saved)) return saved;
+  } catch {}
+  if (data.defaultGrip && GRIPS.some(g => g.id === data.defaultGrip)) return data.defaultGrip;
+  return 'relaxed_claw';
+})();
+
+function renderRelaxTips(grip) {
+  const wrap = byId('relaxList');
+  wrap.replaceChildren();
+  const tips = [];
+  if (grip && grip.relaxCue) {
+    tips.push('【' + grip.name + '专属放松点】' + grip.relaxCue);
+  }
+  for (const t of (tension.relaxationTips || [])) tips.push(t);
+  for (const text of tips) {
+    const div = document.createElement('div');
+    div.className = 'relax-item';
+    div.textContent = text;
+    wrap.append(div);
+  }
+}
+
+function renderGripSection() {
+  const grid = byId('gripGrid');
+  grid.replaceChildren();
+  for (const g of GRIPS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'grip-card' + (g.id === selectedGripId ? ' selected' : '');
+    card.innerHTML = `
+      <div class="grip-svg-box">${buildGripSvg(g.id)}</div>
+      <div class="grip-title-row">
+        <span class="grip-name"></span>
+        ${g.id === selectedGripId ? '<span class="chip emerald" style="padding:1px 7px;font-size:10.5px">当前已选</span>' : ''}
+      </div>
+      <div class="grip-en"></div>
+      <div class="grip-brief"></div>
+    `;
+    card.querySelector('.grip-name').textContent = g.name;
+    card.querySelector('.grip-en').textContent = g.en;
+    card.querySelector('.grip-brief').textContent = g.brief;
+    card.addEventListener('click', () => {
+      selectedGripId = g.id;
+      try { localStorage.setItem('aimtrace_selected_grip', g.id); } catch {}
+      renderGripSection();
+    });
+    grid.append(card);
+  }
+
+  const grip = GRIPS.find(g => g.id === selectedGripId) || GRIPS[1];
+  byId('selectedGripChip').textContent = '已选握法：' + grip.name;
+  renderRelaxTips(grip);
+
+  const m = getMetricsSnapshot();
+  const diagNotes = grip.fitHint(m);
+  const panel = byId('gripAnalysisPanel');
+  panel.innerHTML = `
+    <div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <h3 style="font-size:17px;font-weight:800">${grip.name}</h3>
+        <span class="chip cyan" style="padding:2px 9px;font-size:11.5px">${grip.en}</span>
+      </div>
+      <dl class="grip-meta-list">
+        <dt>接触部位</dt><dd></dd>
+        <dt>发力主力</dt><dd></dd>
+        <dt>天然优势</dt><dd></dd>
+        <dt>高发风险</dt><dd></dd>
+      </dl>
+    </div>
+    <div class="grip-diag-stack">
+      <div style="font-size:14px;font-weight:800;color:var(--emerald)">🔬 结合本轮轨迹的「${grip.name}」专属诊断</div>
+      <div id="gripDiagList" class="grip-diag-stack"></div>
+      <div class="grip-diag-box" style="border-color:rgba(34,211,238,.38);background:var(--cyan-soft)">
+        <strong style="color:var(--cyan)">💡 ${grip.name} · 放松与控枪核心口诀</strong>
+        <span style="color:var(--ink)"></span>
+      </div>
+    </div>
+  `;
+  const dds = panel.querySelectorAll('.grip-meta-list dd');
+  dds[0].textContent = grip.contact;
+  dds[1].textContent = grip.power;
+  dds[2].textContent = grip.pros;
+  dds[3].textContent = grip.risks;
+  panel.querySelector('.grip-diag-box span').textContent = grip.relaxCue;
+
+  const diagList = panel.querySelector('#gripDiagList');
+  diagNotes.forEach((txt, i) => {
+    const box = document.createElement('div');
+    box.className = 'grip-diag-box';
+    box.innerHTML = `<strong>轨迹交叉观察 ${i + 1}</strong><span></span>`;
+    box.querySelector('span').textContent = txt;
+    diagList.append(box);
+  });
+}
+renderGripSection();
+
+// Render Recommended Drills
+let activePlatform = 'all';
+function copyText(text, btn) {
+  const done = () => {
+    const old = btn.textContent;
+    btn.textContent = '已复制 ✓';
+    btn.style.borderColor = 'var(--emerald)';
+    btn.style.color = 'var(--emerald)';
+    setTimeout(() => { btn.textContent = old; btn.style.borderColor = ''; btn.style.color = ''; }, 1400);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch {}
+  ta.remove();
+  done();
+}
+
+function renderDrills() {
+  const grid = byId('drillsGrid');
+  grid.replaceChildren();
+  for (const d of (data.recommendedDrills || [])) {
+    const card = document.createElement('article');
+    card.className = 'drill-card';
+
+    const head = document.createElement('div');
+    head.className = 'drill-head';
+    head.innerHTML = `<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><span class="chip amber" style="padding:2px 9px;font-size:12px"></span><span style="color:var(--muted);font-size:12.5px"></span></div><span class="chip emerald" style="padding:2px 9px;font-size:11.5px"></span>`;
+    head.querySelector('.chip.amber').textContent = d.focusTag;
+    head.querySelector('span[style*="color:var(--muted)"]').textContent = d.category;
+    head.querySelector('.chip.emerald').textContent = d.duration;
+    card.append(head);
+
+    if (activePlatform === 'all' || activePlatform === 'kv') {
+      const row = document.createElement('div');
+      row.className = 'platform-row';
+      row.innerHTML = `<span class="platform-tag kv">KovaaK’s</span><span class="scenario-name"></span><button type="button" class="copy-btn">复制名称</button>`;
+      row.querySelector('.scenario-name').textContent = d.kovaaksName;
+      const primaryName = d.kovaaksName.split('/')[0].trim();
+      row.querySelector('.copy-btn').addEventListener('click', e => copyText(primaryName, e.currentTarget));
+      card.append(row);
+    }
+    if (activePlatform === 'all' || activePlatform === 'al') {
+      const row = document.createElement('div');
+      row.className = 'platform-row';
+      row.innerHTML = `<span class="platform-tag al">Aimlabs</span><span class="scenario-name"></span><button type="button" class="copy-btn">复制名称</button>`;
+      row.querySelector('.scenario-name').textContent = d.aimlabsName;
+      const primaryName = d.aimlabsName.split('/')[0].trim();
+      row.querySelector('.copy-btn').addEventListener('click', e => copyText(primaryName, e.currentTarget));
+      card.append(row);
+    }
+
+    const reason = document.createElement('div');
+    reason.className = 'drill-reason';
+    reason.textContent = '推荐理由：' + d.reason;
+    const method = document.createElement('div');
+    method.className = 'drill-method';
+    method.textContent = '建议练法：' + d.method;
+    card.append(reason, method);
+    grid.append(card);
+  }
+}
+renderDrills();
+
+byId('platformFilter').querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activePlatform = btn.dataset.plat;
+    byId('platformFilter').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    renderDrills();
+  });
+});
+
+// Render 20-Min Routine
+const routineGrid = byId('routineGrid');
+for (const step of (data.routinePlan || [])) {
+  const rc = document.createElement('div');
+  rc.className = 'routine-card';
+  rc.innerHTML = `<div class="routine-phase"><span></span><b></b></div><div class="routine-sc"></div><div class="routine-focus"></div>`;
+  rc.querySelector('.routine-phase span').textContent = step.phase;
+  rc.querySelector('.routine-phase b').textContent = step.minutes;
+  rc.querySelector('.routine-sc').textContent = 'KV: ' + step.kovaaks + ' · AL: ' + step.aimlabs;
+  rc.querySelector('.routine-focus').textContent = step.focus;
+  routineGrid.append(rc);
+}
+
+// Canvas helper
+function getCtx(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(100, rect.width);
+  const height = Math.max(100, rect.height);
+  const ratio = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  return { ctx, width, height };
+}
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// Radar Chart
+function drawRadar() {
+  const canvas = byId('radar');
+  const { ctx, width, height } = getCtx(canvas);
+  const items = data.scoreItems || [];
+  if (!items.length) return;
+
+  const cx = width / 2;
+  const cy = height / 2 + 4;
+  const radius = Math.min(width, height) * 0.34;
+  const n = items.length;
+  const borderCol = cssVar('--border-strong');
+  const textCol = cssVar('--ink');
+  const mutedCol = cssVar('--muted');
+
+  // Grid rings
+  for (let ring = 1; ring <= 4; ring++) {
+    const r = radius * ring / 4;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = ring === 4 ? 1.2 : 0.8;
+    ctx.stroke();
+  }
+
+  // Spokes + Labels
+  ctx.font = '600 11.5px "Segoe UI","Microsoft YaHei UI",sans-serif';
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+    const x = cx + Math.cos(a) * radius;
+    const y = cy + Math.sin(a) * radius;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    const lx = cx + Math.cos(a) * (radius + 24);
+    const ly = cy + Math.sin(a) * (radius + 18);
+    ctx.textAlign = Math.abs(Math.cos(a)) < 0.2 ? 'center' : (Math.cos(a) > 0 ? 'left' : 'right');
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = textCol;
+    ctx.fillText(items[i].name, lx, ly - 6);
+    ctx.fillStyle = mutedCol;
+    ctx.font = '700 11px "Segoe UI",sans-serif';
+    ctx.fillText(items[i].score + '分', lx, ly + 8);
+    ctx.font = '600 11.5px "Segoe UI","Microsoft YaHei UI",sans-serif';
+  }
+
+  // Data polygon
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+    const r = radius * Math.max(0.08, (items[i].score || 0) / 100);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+  const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+  grad.addColorStop(0, 'rgba(34,211,238,.28)');
+  grad.addColorStop(1, 'rgba(16,185,129,.28)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Vertex dots
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+    const r = radius * Math.max(0.08, (items[i].score || 0) / 100);
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fill();
+  }
+}
+
+// Speed Chart & Replay Studio
+const shotPicker = byId('shot');
+const timePicker = byId('time');
+const speedCanvas = byId('speed');
+const pathCanvas = byId('path');
+let mode = (data.shots && data.shots.length) ? 'shot' : 'track';
+let shotFilter = 'all';
+let filteredShots = [];
+let frame = 0;
+let points = [];
+let currentShotObj = null;
+
+timePicker.max = Math.max(1, (data.timeline ? data.timeline.length : 1) - 1);
+timePicker.disabled = !data.timeline || data.timeline.length <= 1;
+
+function rebuildShotPicker(preferShotNumber) {
+  const all = data.shots || [];
+  filteredShots = all.filter(s => shotFilter === 'all' || s.tagType === shotFilter);
+  if (!filteredShots.length && shotFilter !== 'all') filteredShots = all;
+
+  shotPicker.replaceChildren();
+  let selectedIdx = 0;
+  filteredShots.forEach((shot, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = '第 #' + shot.number + ' 发 · ' + elapsed(shot.clickMs) +
+      (shot.efficiency == null ? ' · 微小位移' : ' · 直度 ' + pct(shot.efficiency)) +
+      ' · ' + (shot.tag || '');
+    shotPicker.append(opt);
+    if (preferShotNumber != null && shot.number === preferShotNumber) selectedIdx = i;
+  });
+  shotPicker.selectedIndex = Math.min(selectedIdx, Math.max(0, filteredShots.length - 1));
+}
+rebuildShotPicker(null);
+
+byId('shotFilters').querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    shotFilter = btn.dataset.filter;
+    byId('shotFilters').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    rebuildShotPicker(null);
+    if (filteredShots.length) showShot();
+  });
+});
+
+function jumpToShotNumber(shotNum) {
+  shotFilter = 'all';
+  byId('shotFilters').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.filter === 'all'));
+  rebuildShotPicker(shotNum);
+  showShot();
+  byId('replaySection').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => byId('play').click(), 420);
+}
+
+function speedChart() {
+  const { ctx, width, height } = getCtx(speedCanvas);
+  const timeline = data.timeline || [];
+  const left = 52, right = 14, top = 14, bottom = height - 26;
+  const span = Math.max(1, width - left - right);
+  const last = Math.max(1, timeline.length - 1);
+  const scale = 1000 / (data.intervalMs || 20);
+  const max = timeline.reduce((best, bin) => Math.max(best, (bin || zeros)[2] * scale), 1);
+
+  const marker = left + (Number(timePicker.value) / last) * span;
+  const band = (750 / (data.intervalMs || 20) / last) * span;
+  ctx.fillStyle = 'rgba(34,211,238,.12)';
+  ctx.fillRect(Math.max(left, marker - band), top, Math.min(left + span, marker + band) - Math.max(left, marker - band), bottom - top);
+
+  const gridCol = cssVar('--grid-line');
+  const mutedCol = cssVar('--muted');
+  ctx.font = '11px "Segoe UI",sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = mutedCol;
+  ctx.textAlign = 'right';
+  for (let t = 0; t <= 2; t++) {
+    const y = bottom - (bottom - top) * t / 2;
+    ctx.strokeStyle = gridCol;
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(left + span, y);
+    ctx.stroke();
+    ctx.fillText(fmt.format(max * t / 2), left - 6, y);
+  }
+
+  // Click ticks along bottom
+  ctx.strokeStyle = 'rgba(244,63,94,.45)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < timeline.length; i++) {
+    if (timeline[i] && timeline[i][3] > 0) {
+      const x = left + span * i / last;
+      ctx.beginPath();
+      ctx.moveTo(x, bottom - 6);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+    }
+  }
+
+  // Area + Line
+  const areaGrad = ctx.createLinearGradient(0, top, 0, bottom);
+  areaGrad.addColorStop(0, 'rgba(16,185,129,.32)');
+  areaGrad.addColorStop(1, 'rgba(16,185,129,.01)');
+  ctx.beginPath();
+  timeline.forEach((bin, i) => {
+    const x = left + span * i / last;
+    const y = bottom - (bottom - top) * ((bin || zeros)[2] * scale / max);
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.lineTo(left + span, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+  ctx.fillStyle = areaGrad;
+  ctx.fill();
+
+  ctx.beginPath();
+  timeline.forEach((bin, i) => {
+    const x = left + span * i / last;
+    const y = bottom - (bottom - top) * ((bin || zeros)[2] * scale / max);
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = mutedCol;
+  ctx.textAlign = 'left';
+  ctx.fillText('0 s', left, height - 10);
+  ctx.textAlign = 'right';
+  ctx.fillText(num((data.durationMs || 0) / 1000, ' s'), left + span, height - 10);
+
+  ctx.strokeStyle = '#f43f5e';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(marker, top);
+  ctx.lineTo(marker, bottom);
+  ctx.stroke();
+}
+
+function speedToColor(v, maxV) {
+  const t = Math.min(1, v / Math.max(1, maxV));
+  if (t < 0.45) return '#22d3ee';
+  if (t < 0.72) return '#10b981';
+  if (t < 0.88) return '#f59e0b';
+  return '#f43f5e';
+}
+
+function trajectory(visible) {
+  const { ctx, width, height } = getCtx(pathCanvas);
+  let minX = 0, maxX = 0, minY = 0, maxY = 0;
+  for (const [, x, y] of points) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  const unit = Math.min((width - 64) / Math.max(20, maxX - minX), (height - 56) / Math.max(20, maxY - minY));
+  const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+  const sx = x => width / 2 + (x - midX) * unit;
+  const sy = y => height / 2 + (y - midY) * unit;
+
+  // Crosshair axes
+  ctx.strokeStyle = cssVar('--grid-line');
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(14, sy(0)); ctx.lineTo(width - 14, sy(0));
+  ctx.moveTo(sx(0), 14); ctx.lineTo(sx(0), height - 14);
+  ctx.stroke();
+
+  if (!points.length) return;
+  const n = Math.max(1, Math.min(points.length, visible));
+
+  // Ideal straight reference line (Start -> Final End) in shot mode
+  if (mode === 'shot' && points.length >= 2) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = 'rgba(148,163,184,.42)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(sx(first[1]), sy(first[2]));
+    ctx.lineTo(sx(last[1]), sy(last[2]));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Compute segment speeds for velocity gradient
+  let maxSegV = 1;
+  const segV = [];
+  for (let i = 1; i < points.length; i++) {
+    const dt = Math.max(1, points[i][0] - points[i - 1][0]);
+    const dist = Math.hypot(points[i][1] - points[i - 1][1], points[i][2] - points[i - 1][2]);
+    const v = dist / dt;
+    segV.push(v);
+    if (v > maxSegV) maxSegV = v;
+  }
+
+  // Draw velocity-colored trajectory segments
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 1; i < n; i++) {
+    ctx.strokeStyle = speedToColor(segV[i - 1] || 0, maxSegV);
+    ctx.beginPath();
+    ctx.moveTo(sx(points[i - 1][1]), sy(points[i - 1][2]));
+    ctx.lineTo(sx(points[i][1]), sy(points[i][2]));
+    ctx.stroke();
+  }
+
+  // Overshoot peak marker
+  if (mode === 'shot' && currentShotObj && currentShotObj.overshootPoint && n === points.length) {
+    const [ox, oy] = currentShotObj.overshootPoint;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sx(ox), sy(oy), 7, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Start & End dots
+  const drawDot = (pt, col, r) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(sx(pt[1]), sy(pt[2]), r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = cssVar('--canvas-bg');
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+  drawDot(points[0], '#10b981', 5);
+  if (n > 1) drawDot(points[n - 1], '#f43f5e', 5.5);
+
+  // Scale bar
+  ctx.font = '11px "Segoe UI","Microsoft YaHei UI",sans-serif';
+  ctx.fillStyle = cssVar('--muted');
+  ctx.textAlign = 'left';
+  ctx.fillText('单位：鼠标计数 (counts)', 12, height - 10);
+  const step = Math.pow(10, Math.max(0, Math.floor(Math.log10(52 / unit))));
+  if (step * unit < width / 3) {
+    ctx.textAlign = 'right';
+    const rEdge = width - 12;
+    ctx.fillText(num(step), rEdge, height - 14);
+    ctx.strokeStyle = cssVar('--muted');
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(rEdge - step * unit, height - 9);
+    ctx.lineTo(rEdge, height - 9);
+    ctx.stroke();
+  }
+}
+
+function renderDetailStats(title, tagText, tagType, rows) {
+  byId('detailTitle').textContent = title;
+  const tagEl = byId('detailTag');
+  tagEl.textContent = tagText || '';
+  tagEl.hidden = !tagText;
+  tagEl.className = 'chip ' + (tagType === 'good' ? 'emerald' : tagType === 'bad' ? 'coral' : tagType === 'warn' ? 'amber' : 'cyan');
+
+  const dl = byId('detailStats');
+  dl.replaceChildren();
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = k;
+    dd.textContent = v;
+    dl.append(dt, dd);
+  }
+}
+
+function refresh() {
+  cancelAnimationFrame(frame);
+  byId('play').textContent = '▶ 播放轨迹';
+  byId('shotMode').setAttribute('aria-pressed', String(mode === 'shot'));
+  byId('trackMode').setAttribute('aria-pressed', String(mode === 'track'));
+  byId('shotMode').disabled = !filteredShots.length;
+  byId('shotControls').hidden = mode !== 'shot';
+  byId('trackNote').hidden = mode !== 'track';
+
+  const current = Number(timePicker.value);
+  if (mode === 'shot' && filteredShots.length) {
+    const idx = Math.max(0, Math.min(filteredShots.length - 1, shotPicker.selectedIndex));
+    const shot = filteredShots[idx];
+    currentShotObj = shot;
+    points = shot.points || [];
+    byId('previous').disabled = idx === 0;
+    byId('next').disabled = idx === filteredShots.length - 1;
+    renderDetailStats('第 #' + shot.number + ' 发', shot.tag, shot.tagType, [
+      ['移动到点击', num(shot.durationMs, ' ms')],
+      ['路径总长度', num(shot.path)],
+      ['直线净位移', num(shot.net)],
+      ['路径直度', pct(shot.efficiency)],
+      ['过冲回拉量', num(shot.reverse)],
+      ['末段 50ms 移动', num(shot.last50)],
+      ['峰值速度', num(shot.peakSpeed, ' /s')],
+      ['左键按住', num(shot.holdMs, ' ms')]
+    ]);
+  } else {
+    currentShotObj = null;
+    const timeline = data.timeline || [];
+    const radius = Math.max(1, Math.round(750 / (data.intervalMs || 20)));
+    const start = Math.max(0, current - radius);
+    const end = Math.min(timeline.length - 1, current + radius);
+    let x = 0, y = 0, length = 0, clickCount = 0;
+    points = [[0, 0, 0]];
+    for (let i = start; i <= end; i++) {
+      const [dx, dy, movement, clicks] = timeline[i] || zeros;
+      x += dx; y += dy; length += movement; clickCount += clicks;
+      points.push([(i - start + 1) * (data.intervalMs || 20), x, y]);
+    }
+    renderDetailStats('时间片段', '连续轨迹', 'neutral', [
+      ['开始时间', elapsed(start * (data.intervalMs || 20))],
+      ['结束时间', elapsed(Math.min(data.durationMs || 0, (end + 1) * (data.intervalMs || 20)))],
+      ['累计路径长', num(length)],
+      ['区间点击数', num(clickCount)]
+    ]);
+  }
+  byId('seekText').textContent = elapsed(Number(timePicker.value) * (data.intervalMs || 20));
+  byId('play').disabled = points.length < 2 || points.every(p => p[1] === 0 && p[2] === 0);
+  speedChart();
+  trajectory(points.length);
+}
+
+function showShot() {
+  if (!filteredShots.length) return;
+  if (shotPicker.selectedIndex < 0) shotPicker.selectedIndex = 0;
+  mode = 'shot';
+  timePicker.value = Math.floor(filteredShots[shotPicker.selectedIndex].clickMs / (data.intervalMs || 20));
+  refresh();
+}
+function showTime() { mode = 'track'; refresh(); }
+
+shotPicker.addEventListener('change', showShot);
+byId('previous').addEventListener('click', () => { if (shotPicker.selectedIndex > 0) { shotPicker.selectedIndex--; showShot(); } });
+byId('next').addEventListener('click', () => { if (shotPicker.selectedIndex < filteredShots.length - 1) { shotPicker.selectedIndex++; showShot(); } });
+byId('shotMode').addEventListener('click', showShot);
+byId('trackMode').addEventListener('click', showTime);
+timePicker.addEventListener('input', showTime);
+
+speedCanvas.addEventListener('click', event => {
+  const rect = speedCanvas.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left - 52) / Math.max(1, rect.width - 66)));
+  timePicker.value = Math.round(fraction * Math.max(1, (data.timeline.length || 1) - 1));
+  showTime();
+});
+
+byId('play').addEventListener('click', () => {
+  if (points.length < 2) return;
+  cancelAnimationFrame(frame);
+  const start = performance.now();
+  const end = Math.max(1, points[points.length - 1][0]);
+  const rate = Number(byId('playSpeed').value) || 0.5;
+  const displayTime = Math.max(550, end / rate);
+  let shown = 1;
+  byId('play').textContent = '↻ 重新播放';
+  function animate(now) {
+    const progress = Math.min(1, (now - start) / displayTime);
+    while (shown < points.length && points[shown][0] <= progress * end) shown++;
+    trajectory(shown);
+    if (progress < 1) frame = requestAnimationFrame(animate);
+    else byId('play').textContent = '▶ 播放轨迹';
+  }
+  frame = requestAnimationFrame(animate);
+});
+
+window.addEventListener('resize', () => { drawRadar(); speedChart(); trajectory(points.length); });
+drawRadar();
+if (mode === 'shot') showShot(); else showTime();
+</script>
+</body>
+</html>

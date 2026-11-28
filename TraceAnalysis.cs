@@ -1,0 +1,1640 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace AimTrace
+{
+    public sealed class ReportData
+    {
+        public string source { get; set; }
+        public string recordedAt { get; set; }
+        public double durationMs { get; set; }
+        public int samples { get; set; }
+        public int clicks { get; set; }
+        public int usefulShots { get; set; }
+        public int reverseShots { get; set; }
+        public int longShots { get; set; }
+        public int lateShots { get; set; }
+        public int curvedShots { get; set; }
+        public double? medianEfficiency { get; set; }
+        public double? medianDurationMs { get; set; }
+        public double? medianPeakSpeed { get; set; }
+        public double? medianReverseRatio { get; set; }
+        public double? medianLateRatio { get; set; }
+        public double? medianHoldMs { get; set; }
+        public double holdMoveRatio { get; set; }
+        public double smoothnessIndex { get; set; }
+        public double spikeRate { get; set; }
+        public double consistencyIqr { get; set; }
+        public double fatigueDriftPct { get; set; }
+        public long intervalMs { get; set; }
+        public double[][] timeline { get; set; }
+        public List<ClickTrace> shots { get; set; }
+
+        // v2 Coach & Scoring Fields
+        public string defaultGrip { get; set; }
+        public string styleKey { get; set; }
+        public string styleLabel { get; set; }
+        public string styleDesc { get; set; }
+        public int overallScore { get; set; }
+        public string overallGrade { get; set; }
+        public List<ScoreItem> scoreItems { get; set; }
+        public CoachFeedback coach { get; set; }
+        public List<DrillRecommendation> recommendedDrills { get; set; }
+        public List<RoutineStep> routinePlan { get; set; }
+        public TensionAnalysis tension { get; set; }
+    }
+
+    public sealed class TensionAnalysis
+    {
+        public int index { get; set; }           // 0-100 (higher = more tense / over-gripping)
+        public string level { get; set; }        // "relaxed", "mild", "high", "severe"
+        public string label { get; set; }        // "松弛流畅", "轻度紧绷", "明显绷紧", "过度绷紧预警"
+        public string verdict { get; set; }      // Detailed trajectory-based judgment
+        public bool isOverTense { get; set; }
+        public double microJitterRate { get; set; }
+        public double clickTwitchRate { get; set; }
+        public double stiffBrakeRate { get; set; }
+        public double stictionRate { get; set; }
+        public double lateCreepPct { get; set; }
+        public int[] segmentTension { get; set; } // 10 segments across session (0-100)
+        public List<TensionSignal> signals { get; set; }
+        public List<string> relaxationTips { get; set; }
+    }
+
+    public sealed class TensionSignal
+    {
+        public string key { get; set; }
+        public string name { get; set; }
+        public int score { get; set; }           // 0-100 tension intensity (lower = better/relaxed)
+        public string valueText { get; set; }
+        public string status { get; set; }       // "good", "warn", "bad"
+        public string detail { get; set; }
+    }
+
+    public sealed class ScoreItem
+    {
+        public string key { get; set; }
+        public string name { get; set; }
+        public string subtitle { get; set; }
+        public int score { get; set; }
+        public string grade { get; set; }
+        public string metricLabel { get; set; }
+        public string metricValue { get; set; }
+        public string summary { get; set; }
+        public double weight { get; set; }
+    }
+
+    public sealed class CoachFeedback
+    {
+        public string trajectorySummary { get; set; }
+        public List<string> profileBadges { get; set; }
+        public List<CoachHighlight> encouragements { get; set; }
+        public List<CoachIssue> issues { get; set; }
+        public List<CoachAdvice> advice { get; set; }
+        public string nextSessionGoal { get; set; }
+    }
+
+    public sealed class CoachHighlight
+    {
+        public string title { get; set; }
+        public string detail { get; set; }
+        public string badge { get; set; }
+    }
+
+    public sealed class CoachIssue
+    {
+        public string title { get; set; }
+        public string severity { get; set; } // "high", "medium", "low"
+        public string detail { get; set; }
+        public string metric { get; set; }
+        public List<int> exampleShots { get; set; }
+    }
+
+    public sealed class CoachAdvice
+    {
+        public string step { get; set; }
+        public string title { get; set; }
+        public string detail { get; set; }
+        public string cue { get; set; }
+    }
+
+    public sealed class DrillRecommendation
+    {
+        public string focusKey { get; set; }
+        public string focusTag { get; set; }
+        public string kovaaksName { get; set; }
+        public string aimlabsName { get; set; }
+        public string category { get; set; }
+        public string reason { get; set; }
+        public string method { get; set; }
+        public string duration { get; set; }
+        public string difficulty { get; set; }
+    }
+
+    public sealed class RoutineStep
+    {
+        public string phase { get; set; }
+        public string minutes { get; set; }
+        public string kovaaks { get; set; }
+        public string aimlabs { get; set; }
+        public string focus { get; set; }
+    }
+
+    public sealed class ClickTrace
+    {
+        public int number { get; set; }
+        public double clickMs { get; set; }
+        public double durationMs { get; set; }
+        public double path { get; set; }
+        public double net { get; set; }
+        public double? efficiency { get; set; }
+        public double? reverse { get; set; }
+        public double? reverseRatio { get; set; }
+        public double last50 { get; set; }
+        public double peakSpeed { get; set; }
+        public double maxLateral { get; set; }
+        public double holdMs { get; set; }
+        public string tag { get; set; }
+        public string tagType { get; set; } // "good", "warn", "bad", "neutral"
+        public double[] overshootPoint { get; set; } // [x, y] or null
+        public List<double[]> points { get; set; }
+    }
+
+    public static class TraceAnalysis
+    {
+        private const long LookbackUs = 650000;     // Look back up to 650ms for true flick start
+        private const long PauseUs = 95000;         // Pause > 95ms breaks flick segment
+        private const double MinimumPath = 12.0;
+        private const int MaximumClickPlots = 500;
+        private const long IntervalMs = 20;
+
+        public static ReportData Build(IEnumerable<Sample> samples, string source, string recordedAt, long durationUsOverride, string defaultGrip)
+        {
+            var sampleList = samples != null ? samples.ToList() : new List<Sample>();
+            int totalSamples = sampleList.Count;
+            long maxTimeUs = durationUsOverride;
+            if (totalSamples > 0 && sampleList[totalSamples - 1].TimeUs > maxTimeUs)
+                maxTimeUs = sampleList[totalSamples - 1].TimeUs;
+
+            double durationMs = maxTimeUs / 1000.0;
+            int binCount = Math.Max(1, (int)(maxTimeUs / (IntervalMs * 1000)) + 1);
+            if (binCount > 180000) binCount = 180000; // cap at 1 hour of 20ms bins
+
+            var timeline = new double[binCount][];
+            var moves = new Queue<Sample>();
+            var allClicks = new List<ClickTrace>();
+
+            int clicks = 0;
+            long activeDownUs = -1;
+            var holdDurationsMs = new List<double>();
+            double totalMove = 0.0;
+            double moveWhileDown = 0.0;
+            var clickTimesMs = new List<double>();
+
+            // First pass: map click index -> hold duration
+            var clickHoldByIndex = new Dictionary<int, double>();
+            int downIdx = 0;
+            int currentDownClick = -1;
+
+            foreach (var s in sampleList)
+            {
+                int bin = (int)(s.TimeUs / (IntervalMs * 1000));
+                if (bin >= 0 && bin < binCount)
+                {
+                    if (timeline[bin] == null) timeline[bin] = new double[4];
+                    timeline[bin][0] += s.X;
+                    timeline[bin][1] += s.Y;
+                    double step = Length(s.X, s.Y);
+                    timeline[bin][2] += step;
+                    totalMove += step;
+                    if (activeDownUs >= 0) moveWhileDown += step;
+                    if (s.Down) timeline[bin][3] += 1;
+                }
+                else
+                {
+                    double step = Length(s.X, s.Y);
+                    totalMove += step;
+                    if (activeDownUs >= 0) moveWhileDown += step;
+                }
+
+                if (s.HasMotion)
+                {
+                    moves.Enqueue(s);
+                    while (moves.Count > 0 && s.TimeUs - moves.Peek().TimeUs > LookbackUs)
+                        moves.Dequeue();
+                }
+
+                if (s.Down)
+                {
+                    clicks++;
+                    downIdx = clicks;
+                    currentDownClick = downIdx;
+                    activeDownUs = s.TimeUs;
+                    clickTimesMs.Add(s.TimeUs / 1000.0);
+                    ClickTrace trace = AnalyzeClick(moves, s.TimeUs, clicks);
+                    allClicks.Add(trace);
+                    moves.Clear();
+                }
+
+                if (s.Up && activeDownUs >= 0)
+                {
+                    double hold = Math.Max(0.0, (s.TimeUs - activeDownUs) / 1000.0);
+                    holdDurationsMs.Add(hold);
+                    if (currentDownClick > 0) clickHoldByIndex[currentDownClick] = hold;
+                    activeDownUs = -1;
+                    currentDownClick = -1;
+                }
+            }
+
+            // Round timeline numbers cleanly to keep JSON compact
+            for (int i = 0; i < timeline.Length; i++)
+            {
+                if (timeline[i] != null)
+                {
+                    timeline[i][2] = Math.Round(timeline[i][2], 2);
+                }
+            }
+
+            foreach (var ct in allClicks)
+            {
+                double h;
+                if (clickHoldByIndex.TryGetValue(ct.number, out h))
+                    ct.holdMs = Math.Round(h, 1);
+            }
+
+            // Aggregate shot statistics
+            var efficiencies = new List<double>();
+            var durations = new List<double>();
+            var peakSpeeds = new List<double>();
+            var reverseRatios = new List<double>();
+            var lateRatios = new List<double>();
+
+            int usefulShots = 0;
+            int reverseShots = 0;
+            int longShots = 0;
+            int lateShots = 0;
+            int curvedShots = 0;
+
+            var firstHalfEff = new List<double>();
+            var secondHalfEff = new List<double>();
+
+            for (int i = 0; i < allClicks.Count; i++)
+            {
+                var ct = allClicks[i];
+                if (ct.efficiency.HasValue)
+                {
+                    usefulShots++;
+                    efficiencies.Add(ct.efficiency.Value);
+                    durations.Add(ct.durationMs);
+                    if (ct.peakSpeed > 0) peakSpeeds.Add(ct.peakSpeed);
+                    if (ct.reverseRatio.HasValue) reverseRatios.Add(ct.reverseRatio.Value);
+                    if (ct.path > 0) lateRatios.Add(ct.last50 / ct.path);
+
+                    bool isReverse = ct.reverse.HasValue && ct.reverse.Value >= Math.Max(6.0, ct.path * 0.05);
+                    if (isReverse) reverseShots++;
+
+                    bool isCurved = ct.efficiency.Value < 0.82;
+                    if (isCurved) curvedShots++;
+
+                    if (ct.path >= 25.0)
+                    {
+                        longShots++;
+                        if (ct.last50 >= ct.path * 0.20)
+                            lateShots++;
+                    }
+
+                    if (i < allClicks.Count / 2) firstHalfEff.Add(ct.efficiency.Value);
+                    else secondHalfEff.Add(ct.efficiency.Value);
+                }
+            }
+
+            // Tracking smoothness & velocity spike analysis from 20ms bins
+            double smoothnessIndex;
+            double spikeRate;
+            AnalyzeSmoothness(timeline, out smoothnessIndex, out spikeRate);
+
+            // Consistency IQR & Fatigue drift
+            double effIqr = ComputeIqr(efficiencies);
+            double fatigueDriftPct = 0.0;
+            double? m1 = Median(firstHalfEff);
+            double? m2 = Median(secondHalfEff);
+            if (m1.HasValue && m2.HasValue && firstHalfEff.Count >= 6 && secondHalfEff.Count >= 6)
+                fatigueDriftPct = Math.Round((m2.Value - m1.Value) * 100.0, 1);
+
+            double holdMoveRatio = totalMove > 0 ? Math.Round(moveWhileDown / totalMove, 4) : 0.0;
+            double? medHoldMs = Median(holdDurationsMs);
+            double? medEff = Median(efficiencies);
+            double? medDur = Median(durations);
+            double? medPeak = Median(peakSpeeds);
+            double? medRevRatio = Median(reverseRatios);
+            double? medLateRatio = Median(lateRatios);
+
+            // Inter-shot rhythm CV (filter gaps between 120ms and 1800ms representing active bursts)
+            var activeIntervals = new List<double>();
+            for (int i = 1; i < clickTimesMs.Count; i++)
+            {
+                double gap = clickTimesMs[i] - clickTimesMs[i - 1];
+                if (gap >= 120.0 && gap <= 1800.0) activeIntervals.Add(gap);
+            }
+            double rhythmCv = ComputeCv(activeIntervals);
+
+            // Uniformly sample shots for plots if > MaximumClickPlots
+            List<ClickTrace> plotShots;
+            if (allClicks.Count <= MaximumClickPlots)
+            {
+                plotShots = allClicks;
+            }
+            else
+            {
+                plotShots = new List<ClickTrace>(MaximumClickPlots);
+                double stride = (double)(allClicks.Count - 1) / (MaximumClickPlots - 1);
+                for (int i = 0; i < MaximumClickPlots; i++)
+                {
+                    int idx = (int)Math.Round(i * stride);
+                    if (idx >= allClicks.Count) idx = allClicks.Count - 1;
+                    plotShots.Add(allClicks[idx]);
+                }
+            }
+
+            var report = new ReportData
+            {
+                defaultGrip = string.IsNullOrWhiteSpace(defaultGrip) ? "relaxed_claw" : defaultGrip,
+                source = source,
+                recordedAt = recordedAt,
+                durationMs = Math.Round(durationMs, 2),
+                samples = totalSamples,
+                clicks = clicks,
+                usefulShots = usefulShots,
+                reverseShots = reverseShots,
+                longShots = longShots,
+                lateShots = lateShots,
+                curvedShots = curvedShots,
+                medianEfficiency = medEff.HasValue ? (double?)Math.Round(medEff.Value, 4) : null,
+                medianDurationMs = medDur.HasValue ? (double?)Math.Round(medDur.Value, 1) : null,
+                medianPeakSpeed = medPeak.HasValue ? (double?)Math.Round(medPeak.Value, 0) : null,
+                medianReverseRatio = medRevRatio.HasValue ? (double?)Math.Round(medRevRatio.Value, 4) : null,
+                medianLateRatio = medLateRatio.HasValue ? (double?)Math.Round(medLateRatio.Value, 4) : null,
+                medianHoldMs = medHoldMs.HasValue ? (double?)Math.Round(medHoldMs.Value, 1) : null,
+                holdMoveRatio = holdMoveRatio,
+                smoothnessIndex = Math.Round(smoothnessIndex, 1),
+                spikeRate = Math.Round(spikeRate, 4),
+                consistencyIqr = Math.Round(effIqr, 4),
+                fatigueDriftPct = fatigueDriftPct,
+                intervalMs = IntervalMs,
+                timeline = timeline,
+                shots = plotShots
+            };
+
+            // Build Scores, Coach Feedback, Recommended Scenarios, and Hand Tension Diagnostics
+            BuildCoachingEngine(report, allClicks, rhythmCv, activeIntervals.Count);
+            report.tension = AnalyzeHandTension(sampleList, report, allClicks, maxTimeUs);
+
+            return report;
+        }
+
+        private static ClickTrace AnalyzeClick(Queue<Sample> moves, long clickTime, int number)
+        {
+            var raw = moves.ToList();
+            var segment = new List<Sample>();
+
+            if (raw.Count > 0)
+            {
+                long prevTime = clickTime;
+                for (int i = raw.Count - 1; i >= 0; i--)
+                {
+                    Sample s = raw[i];
+                    if (clickTime - s.TimeUs > LookbackUs) break;
+                    if (prevTime - s.TimeUs > PauseUs) break;
+                    segment.Add(s);
+                    prevTime = s.TimeUs;
+                }
+                segment.Reverse();
+            }
+
+            // Trim leading micro-jitter (< 1.5 counts/sample) before real flick start when segment is long
+            if (segment.Count > 8)
+            {
+                int trimStart = 0;
+                while (trimStart < segment.Count - 5)
+                {
+                    double step = Length(segment[trimStart].X, segment[trimStart].Y);
+                    if (step >= 3.0) break;
+                    trimStart++;
+                }
+                if (trimStart > 0 && trimStart < segment.Count - 4)
+                    segment = segment.GetRange(trimStart, segment.Count - trimStart);
+            }
+
+            double path = 0.0;
+            double x = 0.0, y = 0.0;
+            double last50 = 0.0;
+            double peakSpeed = 0.0;
+            long startUs = segment.Count > 0 ? segment[0].TimeUs : clickTime;
+            var pts = new List<double[]>();
+            pts.Add(new[] { 0.0, 0.0, 0.0 });
+
+            long prevSampleUs = startUs;
+            for (int i = 0; i < segment.Count; i++)
+            {
+                Sample s = segment[i];
+                double d = Length(s.X, s.Y);
+                path += d;
+                x += s.X;
+                y += s.Y;
+                if (clickTime - s.TimeUs <= 50000) last50 += d;
+                if (i > 0)
+                {
+                    long dt = Math.Max(1000, s.TimeUs - prevSampleUs);
+                    double spd = d * 1000000.0 / dt;
+                    if (spd > peakSpeed && spd < 80000.0) peakSpeed = spd;
+                }
+                prevSampleUs = s.TimeUs;
+                pts.Add(new[] { Math.Round((s.TimeUs - startUs) / 1000.0, 2), Math.Round(x, 1), Math.Round(y, 1) });
+            }
+
+            // End at click timestamp
+            double durMs = Math.Max(0.0, (clickTime - startUs) / 1000.0);
+            if (segment.Count > 0 && clickTime > segment[segment.Count - 1].TimeUs)
+                pts.Add(new[] { Math.Round(durMs, 2), Math.Round(x, 1), Math.Round(y, 1) });
+
+            double net = Length(x, y);
+            double? efficiency = null;
+            double? reverse = null;
+            double? reverseRatio = null;
+            double maxLateral = 0.0;
+            double[] overshootPt = null;
+
+            if (path >= MinimumPath)
+            {
+                efficiency = Math.Min(1.0, net / path);
+                if (net > 1e-6)
+                {
+                    double ux = x / net;
+                    double uy = y / net;
+                    double maxProj = net;
+                    double bestOx = 0, bestOy = 0;
+                    for (int i = 1; i < pts.Count; i++)
+                    {
+                        double px = pts[i][1];
+                        double py = pts[i][2];
+                        double proj = px * ux + py * uy;
+                        if (proj > maxProj)
+                        {
+                            maxProj = proj;
+                            bestOx = px;
+                            bestOy = py;
+                        }
+                        double lat = Math.Abs(px * (-uy) + py * ux);
+                        if (lat > maxLateral) maxLateral = lat;
+                    }
+                    double rev = Math.Max(0.0, maxProj - net);
+                    reverse = Math.Round(rev, 1);
+                    reverseRatio = Math.Round(rev / Math.Max(10.0, net), 4);
+                    if (rev >= Math.Max(6.0, path * 0.05))
+                        overshootPt = new[] { Math.Round(bestOx, 1), Math.Round(bestOy, 1) };
+                }
+                else
+                {
+                    reverse = 0.0;
+                    reverseRatio = 0.0;
+                }
+            }
+
+            string tag = "常规命中";
+            string tagType = "neutral";
+            if (!efficiency.HasValue)
+            {
+                tag = "微小位移";
+                tagType = "neutral";
+            }
+            else if (reverse.HasValue && reverse.Value >= Math.Max(6.0, path * 0.05))
+            {
+                tag = "明显过冲";
+                tagType = "bad";
+            }
+            else if (path >= 25.0 && last50 >= path * 0.20)
+            {
+                tag = "末段急点";
+                tagType = "warn";
+            }
+            else if (efficiency.Value < 0.82)
+            {
+                tag = "弧线偏移";
+                tagType = "warn";
+            }
+            else if (efficiency.Value >= 0.92 && (!reverse.HasValue || reverse.Value < 4.0) && last50 < path * 0.14)
+            {
+                tag = "利落直击";
+                tagType = "good";
+            }
+
+            // Downsample points inside a single shot if > 80 to keep HTML crisp & fast
+            if (pts.Count > 80)
+            {
+                var compact = new List<double[]>(80);
+                double step = (double)(pts.Count - 1) / 79.0;
+                for (int i = 0; i < 80; i++)
+                    compact.Add(pts[(int)Math.Round(i * step)]);
+                pts = compact;
+            }
+
+            return new ClickTrace
+            {
+                number = number,
+                clickMs = Math.Round(clickTime / 1000.0, 2),
+                durationMs = Math.Round(durMs, 1),
+                path = Math.Round(path, 1),
+                net = Math.Round(net, 1),
+                efficiency = efficiency.HasValue ? (double?)Math.Round(efficiency.Value, 4) : null,
+                reverse = reverse,
+                reverseRatio = reverseRatio,
+                last50 = Math.Round(last50, 1),
+                peakSpeed = Math.Round(peakSpeed, 0),
+                maxLateral = Math.Round(maxLateral, 1),
+                tag = tag,
+                tagType = tagType,
+                overshootPoint = overshootPt,
+                points = pts
+            };
+        }
+
+        private static void AnalyzeSmoothness(double[][] timeline, out double smoothnessIndex, out double spikeRate)
+        {
+            var runSmoothScores = new List<double>();
+            int activeBins = 0;
+            int spikeBins = 0;
+
+            var currentSpeeds = new List<double>();
+            for (int i = 0; i < timeline.Length; i++)
+            {
+                double spd = timeline[i] != null ? timeline[i][2] * (1000.0 / IntervalMs) : 0.0;
+                if (spd >= 180.0)
+                {
+                    currentSpeeds.Add(spd);
+                    activeBins++;
+                }
+                else
+                {
+                    FlushSmoothRun(currentSpeeds, runSmoothScores, ref spikeBins);
+                    currentSpeeds.Clear();
+                }
+            }
+            FlushSmoothRun(currentSpeeds, runSmoothScores, ref spikeBins);
+
+            spikeRate = activeBins > 10 ? (double)spikeBins / activeBins : 0.0;
+            if (runSmoothScores.Count == 0)
+            {
+                smoothnessIndex = activeBins > 0 ? 74.0 : 0.0;
+            }
+            else
+            {
+                double? med = Median(runSmoothScores);
+                smoothnessIndex = med.HasValue ? Clamp(med.Value, 25.0, 99.0) : 74.0;
+            }
+        }
+
+        private static void FlushSmoothRun(List<double> speeds, List<double> scores, ref int spikeBins)
+        {
+            if (speeds.Count < 8) return; // >= 160ms continuous movement
+            // 2-bin moving average (40ms window) removes 125Hz/250Hz-to-20ms bin aliasing while preserving real hand jitter
+            var sm = new List<double>(speeds.Count - 1);
+            for (int i = 1; i < speeds.Count; i++)
+                sm.Add((speeds[i] + speeds[i - 1]) * 0.5);
+
+            int trim = Math.Max(1, sm.Count / 5);
+            int count = sm.Count - trim * 2;
+            if (count < 4) return;
+
+            double sum = 0;
+            for (int i = trim; i < sm.Count - trim; i++) sum += sm[i];
+            double mean = sum / count;
+            if (mean < 120.0) return;
+
+            double jitterSum = 0;
+            int reversals = 0;
+            double prevSlope = 0;
+            for (int i = trim + 1; i < sm.Count - trim; i++)
+            {
+                double slope = sm[i] - sm[i - 1];
+                if (i > trim + 1)
+                {
+                    double accelJump = Math.Abs(slope - prevSlope);
+                    jitterSum += accelJump;
+                    if ((slope > mean * 0.14 && prevSlope < -mean * 0.14) || (slope < -mean * 0.14 && prevSlope > mean * 0.14))
+                    {
+                        reversals++;
+                        if (accelJump > mean * 0.55) spikeBins++;
+                    }
+                }
+                prevSlope = slope;
+            }
+            int steps = Math.Max(1, count - 2);
+            double relJitter = (jitterSum / steps) / mean;
+            double revRatio = (double)reversals / steps;
+
+            double score = 97.0 - relJitter * 26.0 - revRatio * 34.0;
+            scores.Add(Clamp(score, 32.0, 98.0));
+        }
+
+        private static void BuildCoachingEngine(ReportData r, List<ClickTrace> allClicks, double rhythmCv, int rhythmSamples)
+        {
+            // 1. Identify Training Style
+            bool noData = r.samples < 25;
+            double revRate = r.usefulShots > 0 ? (double)r.reverseShots / r.usefulShots : 0.0;
+            double lateRate = r.longShots > 0 ? (double)r.lateShots / r.longShots : 0.0;
+            double curveRate = r.usefulShots > 0 ? (double)r.curvedShots / r.usefulShots : 0.0;
+            double medEff = r.medianEfficiency.HasValue ? r.medianEfficiency.Value : 0.0;
+            double medDur = r.medianDurationMs.HasValue ? r.medianDurationMs.Value : 0.0;
+            double medHold = r.medianHoldMs.HasValue ? r.medianHoldMs.Value : 0.0;
+
+            if (noData)
+            {
+                r.styleKey = "insufficient";
+                r.styleLabel = "待采集有效样本";
+                r.styleDesc = "本次未捕获到足够的前台鼠标轨迹，请进入训练场景并保持游戏处于前台完成一轮训练。";
+            }
+            else if (r.holdMoveRatio >= 0.48 || (medHold >= 240.0 && r.usefulShots < 40))
+            {
+                r.styleKey = "tracking";
+                r.styleLabel = "动态跟枪 · Tracking";
+                r.styleDesc = "检测到大量按住左键的持续追踪轨迹，重点评估速度平滑度、匀速控制与变向衔接。";
+            }
+            else if (r.holdMoveRatio >= 0.22 && r.usefulShots >= 15)
+            {
+                r.styleKey = "target_switching";
+                r.styleLabel = "目标切换 · Target Switching";
+                r.styleDesc = "检测到高频拉枪叠加短时持续追踪，重点评估快速转火、急停控枪与衔接稳定性。";
+            }
+            else if (r.usefulShots >= 8)
+            {
+                r.styleKey = "static_clicking";
+                r.styleLabel = "静态点射 / 定位甩枪 · Clicking";
+                r.styleDesc = "检测到清晰的“甩枪 → 停稳 → 短按点射”节奏，重点评估弹道直度、防过冲与微调定准。";
+            }
+            else
+            {
+                r.styleKey = "mixed";
+                r.styleLabel = "热身 / 混合轨迹";
+                r.styleDesc = "点击次数偏少但包含连续移动，已综合评估移动平滑度与基础轨迹控制。";
+            }
+
+            // 2. Score Each of the 6 Core Dimensions (0-100)
+            var items = new List<ScoreItem>();
+
+            // (1) Path Straightness
+            int straightScore;
+            string straightMetric;
+            string straightSummary;
+            if (r.usefulShots >= 5)
+            {
+                // 0.72 -> 50, 0.85 -> 78, 0.90 -> 88, 0.95 -> 97
+                double raw = 50.0 + (medEff - 0.72) * 208.0 - curveRate * 14.0;
+                straightScore = (int)Math.Round(Clamp(raw, 35.0, 99.0));
+                straightMetric = (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+                if (straightScore >= 88) straightSummary = "拉枪路径笔直干脆，几乎没有多余弧线，大臂与手腕方向协同非常出色。";
+                else if (straightScore >= 76) straightSummary = "整体拉枪线路较直，偶发轻度弧线绕路，可进一步收紧初段方向感。";
+                else straightSummary = "轨迹弯曲度偏高，存在明显弧线绕路，拉枪发力轨迹需要刻意拉直。";
+            }
+            else
+            {
+                straightScore = noData ? 0 : 72;
+                straightMetric = "样本偏少";
+                straightSummary = "有效甩枪点击较少，建议完成一轮静态点射以获得高精度直度评分。";
+            }
+
+            // (2) Stopping Control & Anti-Overshoot
+            int stopScore;
+            string stopMetric;
+            string stopSummary;
+            if (r.usefulShots >= 5)
+            {
+                // 0% rev -> 98, 10% -> 86, 20% -> 72, 35% -> 54
+                double medRevPct = r.medianReverseRatio.HasValue ? r.medianReverseRatio.Value : 0.0;
+                double raw = 97.0 - revRate * 122.0 - medRevPct * 55.0;
+                stopScore = (int)Math.Round(Clamp(raw, 32.0, 99.0));
+                stopMetric = (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 回拉";
+                if (stopScore >= 86) stopSummary = "刹车极其干脆，极少甩过头回拉，对鼠标惯性的掌控已经非常成熟。";
+                else if (stopScore >= 72) stopSummary = "大部分定位稳健，但存在一定比例的过冲回拉，提早半拍减速可明显提分。";
+                else stopSummary = "过冲回拉比例偏高，初段甩枪惯性过大或接近目标时刹停过晚。";
+            }
+            else
+            {
+                stopScore = noData ? 0 : 74;
+                stopMetric = "样本偏少";
+                stopSummary = "需要更多带位移的点击样本来精确评估急停防过冲能力。";
+            }
+
+            // (3) Micro-Correction & Final Stability
+            int microScore;
+            string microMetric;
+            string microSummary;
+            if (r.longShots >= 5)
+            {
+                // 0% late -> 96, 15% -> 82, 30% -> 67, 50% -> 48
+                double medLate = r.medianLateRatio.HasValue ? r.medianLateRatio.Value : 0.08;
+                double raw = 96.0 - lateRate * 92.0 - Math.Max(0.0, medLate - 0.07) * 85.0;
+                microScore = (int)Math.Round(Clamp(raw, 35.0, 99.0));
+                microMetric = (lateRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 末段急点";
+                if (microScore >= 86) microSummary = "点击前 50ms 停得非常稳，确认再开枪的习惯极好，微调质感接近高分段。";
+                else if (microScore >= 72) microSummary = "终段微调基本可控，偶尔出现尚未停稳便提前开火的情况。";
+                else microSummary = "较多点击在末段 50ms 仍在高速移动，存在“边甩边点”的赌运气习惯。";
+            }
+            else
+            {
+                microScore = noData ? 0 : 75;
+                microMetric = "样本偏少";
+                microSummary = "长距离定位样本偏少，建议进行中远距点射测试微调稳定性。";
+            }
+
+            // (4) Flick Rhythm & Tempo
+            int tempoScore;
+            string tempoMetric;
+            string tempoSummary;
+            if (r.usefulShots >= 5)
+            {
+                // Realistic aim-training pacing: <=300ms S (94+), 300-440ms A/S (80-94), 440-580ms B (68-80)
+                double speedPart = medDur <= 300.0 ? 96.0
+                    : medDur <= 440.0 ? 96.0 - (medDur - 300.0) * 0.10
+                    : 82.0 - (medDur - 440.0) * 0.11;
+                double cvPenalty = rhythmSamples >= 6 ? Math.Max(0.0, rhythmCv - 0.28) * 20.0 : 3.0;
+                tempoScore = (int)Math.Round(Clamp(speedPart - cvPenalty, 42.0, 98.0));
+                tempoMetric = medDur.ToString("0", CultureInfo.InvariantCulture) + " ms";
+                if (tempoScore >= 85) tempoSummary = "定位与开火节奏紧凑流畅，出手果断且节拍均匀，具备很强的连续压制力。";
+                else if (tempoScore >= 72) tempoSummary = "节奏整体偏稳健，初段定位或确认阶段略显犹豫，具备明显的提速空间。";
+                else tempoSummary = "单次定位耗时偏长或节拍起伏较大，建议通过节拍器式练习建立果断出手节奏。";
+            }
+            else
+            {
+                tempoScore = noData ? 0 : 70;
+                tempoMetric = "—";
+                tempoSummary = "点击频率偏低，暂以连续移动节奏估算。";
+            }
+
+            // (5) Tracking Smoothness & Velocity Control
+            int smoothScore = noData ? 0 : (int)Math.Round(Clamp(r.smoothnessIndex - r.spikeRate * 26.0, 35.0, 99.0));
+            string smoothMetric = noData ? "—" : smoothScore.ToString(CultureInfo.InvariantCulture) + " 平滑指数";
+            string smoothSummary;
+            if (noData) smoothSummary = "暂无连续移动轨迹样本。";
+            else if (smoothScore >= 84) smoothSummary = "连续拉动时速度曲线平顺自然，发力均匀，没有明显的抽搐或阶梯式急停。";
+            else if (smoothScore >= 70) smoothSummary = "速度控制整体良好，中段偶尔出现微小的加速尖峰，可适当放松握鼠手部张力。";
+            else smoothSummary = "移动速度波动偏大，存在反复“加速—急刹—再追”的抖动，建议降低握鼠紧绷度。";
+
+            // (6) Consistency & Muscle Memory
+            int consistScore;
+            string consistMetric;
+            string consistSummary;
+            if (r.usefulShots >= 8)
+            {
+                // effIqr: 0.05 -> 94, 0.10 -> 84, 0.18 -> 68
+                double driftPenalty = Math.Max(0.0, -r.fatigueDriftPct) * 2.2;
+                double raw = 97.0 - r.consistencyIqr * 175.0 - driftPenalty;
+                consistScore = (int)Math.Round(Clamp(raw, 36.0, 99.0));
+                consistMetric = r.fatigueDriftPct >= -1.0
+                    ? "稳定 (" + (r.fatigueDriftPct >= 0 ? "+" : "") + r.fatigueDriftPct.ToString("0.0", CultureInfo.InvariantCulture) + "%)"
+                    : "后半程 " + r.fatigueDriftPct.ToString("0.0", CultureInfo.InvariantCulture) + "%";
+                if (consistScore >= 85) consistSummary = "全程发挥极其稳定，动作复现性高，后半程依然保持清晰的肌肉记忆。";
+                else if (consistScore >= 72) consistSummary = "整体稳定性达标，偶有几发失常波动，注意保持手腕放松与坐姿固定。";
+                else consistSummary = "轨迹一致性偏低或后半程出现明显疲劳下滑，建议采用“短轮次 + 间歇放松”练法。";
+            }
+            else
+            {
+                consistScore = noData ? 0 : 72;
+                consistMetric = "样本偏少";
+                consistSummary = "持续完成完整一轮训练（建议 ≥ 60 秒）可更准确评估肌肉记忆稳定性。";
+            }
+
+            // Assign weights based on detected style
+            double wStraight = 0.22, wStop = 0.22, wMicro = 0.18, wTempo = 0.15, wSmooth = 0.10, wConsist = 0.13;
+            if (r.styleKey == "tracking")
+            {
+                wStraight = 0.14; wStop = 0.16; wMicro = 0.12; wTempo = 0.08; wSmooth = 0.34; wConsist = 0.16;
+            }
+            else if (r.styleKey == "target_switching")
+            {
+                wStraight = 0.20; wStop = 0.20; wMicro = 0.14; wTempo = 0.16; wSmooth = 0.18; wConsist = 0.12;
+            }
+
+            items.Add(new ScoreItem { key = "straightness", name = "路径直度", subtitle = "弹道效率", score = straightScore, grade = GradeOf(straightScore), metricLabel = "直度中位数", metricValue = straightMetric, summary = straightSummary, weight = wStraight });
+            items.Add(new ScoreItem { key = "stopping", name = "急停控枪", subtitle = "防过冲能力", score = stopScore, grade = GradeOf(stopScore), metricLabel = "过冲回拉率", metricValue = stopMetric, summary = stopSummary, weight = wStop });
+            items.Add(new ScoreItem { key = "micro", name = "微调定准", subtitle = "终段稳定性", score = microScore, grade = GradeOf(microScore), metricLabel = "末段急点率", metricValue = microMetric, summary = microSummary, weight = wMicro });
+            items.Add(new ScoreItem { key = "tempo", name = "甩枪节奏", subtitle = "定位与衔接", score = tempoScore, grade = GradeOf(tempoScore), metricLabel = "移动到点击", metricValue = tempoMetric, summary = tempoSummary, weight = wTempo });
+            items.Add(new ScoreItem { key = "smoothness", name = "跟枪平滑", subtitle = "匀速控制", score = smoothScore, grade = GradeOf(smoothScore), metricLabel = "速度平滑度", metricValue = smoothMetric, summary = smoothSummary, weight = wSmooth });
+            items.Add(new ScoreItem { key = "consistency", name = "动作稳定", subtitle = "肌肉记忆", score = consistScore, grade = GradeOf(consistScore), metricLabel = "全程稳定性", metricValue = consistMetric, summary = consistSummary, weight = wConsist });
+
+            r.scoreItems = items;
+
+            double weighted = 0.0;
+            foreach (var it in items) weighted += it.score * it.weight;
+            r.overallScore = noData ? 0 : (int)Math.Round(Clamp(weighted, 0.0, 100.0));
+            r.overallGrade = noData ? "—" : GradeOf(r.overallScore);
+
+            // 3. Build Coach Feedback: Trajectory Recognition -> Encouragement FIRST -> Problem Analysis -> Actionable Advice
+            r.coach = BuildCoachNarrative(r, allClicks, items, revRate, lateRate, curveRate);
+
+            // 4. Build Recommended KovaaK's & Aimlabs Scenarios + 20-Min Routine
+            BuildRecommendedDrills(r, items);
+        }
+
+        private static CoachFeedback BuildCoachNarrative(
+            ReportData r,
+            List<ClickTrace> allClicks,
+            List<ScoreItem> items,
+            double revRate,
+            double lateRate,
+            double curveRate)
+        {
+            var coach = new CoachFeedback
+            {
+                profileBadges = new List<string>(),
+                encouragements = new List<CoachHighlight>(),
+                issues = new List<CoachIssue>(),
+                advice = new List<CoachAdvice>()
+            };
+
+            if (r.samples < 25)
+            {
+                coach.trajectorySummary = "本次记录期间暂未捕获到有效的前台游戏鼠标轨迹。请确认已进入 KovaaK’s 或 Aimlabs 的实际练枪场景（且游戏处于前台焦点）后再进行一轮 60 秒训练。";
+                coach.encouragements.Add(new CoachHighlight
+                {
+                    title = "监控环境已就绪，迈出科学练枪第一步！",
+                    badge = "准备就绪",
+                    detail = "AimTrace 已经成功连通你的训练记录流程。只要开始练枪并完成一轮，系统就会自动拆解你的每一发弹道，帮你精准定位进步空间。"
+                });
+                coach.advice.Add(new CoachAdvice
+                {
+                    step = "01",
+                    title = "录制第一轮基准测试",
+                    detail = "打开 KovaaK’s 的 1wall6targets small 或 Aimlabs 的 Sixshot Ultimate，专注打完 1 轮（60 秒），退出游戏即可自动弹出完整复盘报告。",
+                    cue = "固定 DPI 与灵敏度，保持和平时实战一致的握鼠姿势。"
+                });
+                coach.nextSessionGoal = "完成 1 轮 60 秒静态点射或跟枪训练，建立你的个人基准能力档案。";
+                return coach;
+            }
+
+            // A. Trajectory Recognition Summary
+            double sec = r.durationMs / 1000.0;
+            string effStr = r.medianEfficiency.HasValue ? (r.medianEfficiency.Value * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "—";
+            string durStr = r.medianDurationMs.HasValue ? r.medianDurationMs.Value.ToString("0", CultureInfo.InvariantCulture) + " ms" : "—";
+            string holdStr = r.medianHoldMs.HasValue ? r.medianHoldMs.Value.ToString("0", CultureInfo.InvariantCulture) + " ms" : "—";
+
+            coach.profileBadges.Add(r.styleLabel);
+            coach.profileBadges.Add("综合 " + r.overallScore + " 分 · " + r.overallGrade + " 级");
+            if (r.usefulShots >= 8) coach.profileBadges.Add(r.usefulShots + " 次有效定位");
+            if (r.holdMoveRatio >= 0.35) coach.profileBadges.Add("长按追踪占比 " + Math.Round(r.holdMoveRatio * 100) + "%");
+            else if (r.medianHoldMs.HasValue) coach.profileBadges.Add("平均点击时长 " + holdStr);
+
+            if (r.styleKey == "tracking")
+            {
+                coach.trajectorySummary = "识别到你的本轮轨迹属于【动态跟枪 Tracking】模式（共录制 " + sec.ToString("0.0", CultureInfo.InvariantCulture) + " 秒，长按左键移动占比 " +
+                    Math.Round(r.holdMoveRatio * 100) + "%）。你的连续移动平滑指数达到 " + r.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) +
+                    "，整体更侧重持续追踪目标时的匀速发力与变向衔接。";
+            }
+            else if (r.styleKey == "target_switching")
+            {
+                coach.trajectorySummary = "识别到你的本轮轨迹属于【目标切换 Target Switching】模式（共录制 " + sec.ToString("0.0", CultureInfo.InvariantCulture) + " 秒，" +
+                    r.usefulShots + " 次有效拉枪，长按追踪占比 " + Math.Round(r.holdMoveRatio * 100) + "%）。你在高速转火与短时跟枪之间不断切换，路径直度中位数为 " + effStr + "，单次定位耗时中位数 " + durStr + "。";
+            }
+            else
+            {
+                int cleanShots = allClicks.Count(c => c.tagType == "good");
+                coach.trajectorySummary = "识别到你的本轮轨迹以【静态点射 / 定位甩枪】为主：全程录制 " + sec.ToString("0.0", CultureInfo.InvariantCulture) + " 秒，捕获 " +
+                    r.clicks + " 次点击（其中 " + r.usefulShots + " 次有效甩枪，平均按键时长 " + holdStr + "）。整体路径直度中位数达到 " + effStr +
+                    "，定位到开火中位数 " + durStr + "，共有 " + cleanShots + " 发打出了非常干净的「利落直击」弹道！";
+            }
+
+            // B. ENCOURAGEMENT FIRST (先给予鼓励 — Pick top 2-3 highest scoring dimensions!)
+            var rankedBest = items.OrderByDescending(x => x.score).ToList();
+            foreach (var best in rankedBest.Take(3))
+            {
+                if (best.score < 74 && coach.encouragements.Count >= 1) break;
+                coach.encouragements.Add(CreateEncouragement(best, r, allClicks));
+            }
+            if (coach.encouragements.Count == 0)
+            {
+                coach.encouragements.Add(new CoachHighlight
+                {
+                    title = "坚持高强度刻意练习，你已经在突破瓶颈的路上！",
+                    badge = "扎实起步",
+                    detail = "本轮完整记录了 " + r.samples.ToString("N0", CultureInfo.InvariantCulture) + " 条原生鼠标轨迹数据。能主动复盘轨迹的玩家进步速度通常比盲目刷分快 2~3 倍，你的手感基础已经打下，接下来只要逐个拆解细节就会肉眼可见地涨分！"
+                });
+            }
+
+            // C. PROBLEM ANALYSIS (再分析问题 — Focus on lowest 1-3 dimensions & link real example shots!)
+            var rankedWeak = items.OrderBy(x => x.score).ToList();
+            foreach (var weak in rankedWeak)
+            {
+                if (coach.issues.Count >= 3) break;
+                if (weak.score >= 86 && coach.issues.Count >= 1) break;
+                var issue = CreateIssue(weak, r, allClicks, revRate, lateRate, curveRate);
+                if (issue != null) coach.issues.Add(issue);
+            }
+
+            if (coach.issues.Count == 0)
+            {
+                coach.issues.Add(new CoachIssue
+                {
+                    title = "基础动作已经非常扎实，可向更高难度进阶",
+                    severity = "low",
+                    metric = "六维均衡 · " + r.overallScore + " 分",
+                    detail = "本轮各项轨迹指标都没有明显硬伤！如果想突破下一个段位，可以尝试缩小目标体积或刻意提高 10% 的出手速度，逼出极限状态下的细微瑕疵再针对性打磨。",
+                    exampleShots = allClicks.Where(c => c.efficiency.HasValue).OrderBy(c => c.efficiency.Value).Take(3).Select(c => c.number).ToList()
+                });
+            }
+
+            // D. ACTIONABLE TRAINING ADVICE (再给出练枪建议 — Specific, concrete, ordered steps)
+            var topWeakKeys = rankedWeak.Take(3).Select(x => x.key).ToList();
+            int stepNo = 1;
+            foreach (var key in topWeakKeys)
+            {
+                if (stepNo > 3) break;
+                coach.advice.Add(CreateAdviceFor(key, stepNo, r, revRate, lateRate));
+                stepNo++;
+            }
+            // Add universal tension & review habit tip as step 4
+            coach.advice.Add(new CoachAdvice
+            {
+                step = "0" + stepNo,
+                title = "保持手部松弛感，每 3 轮回看一次回放",
+                detail = "很多过冲和抖动并不是准度不够，而是手掌/手腕捏鼠标太死导致微调阻力骤增。每打完 2~3 轮甩甩手腕放松 20 秒，并在下方轨迹回放器里对照你的「利落直击」与「问题轨迹」，强化正确的发力记忆。",
+                cue = "口诀：大臂/前臂负责快，手指/手腕负责准，握鼠力度保持在 4~5 分轻握。"
+            });
+
+            // Measurable Next-Session Goal
+            string weakestKey = rankedWeak[0].key;
+            if (weakestKey == "stopping")
+            {
+                int targetRev = Math.Max(5, (int)Math.Round(revRate * 100.0 * 0.65));
+                coach.nextSessionGoal = "下一轮目标：保持当前直度优势，刻意提前半拍减速，把过冲回拉率从 " +
+                    (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 压低到 " + targetRev + "% 以内！";
+            }
+            else if (weakestKey == "straightness")
+            {
+                int targetEff = Math.Min(93, (int)Math.Round((r.medianEfficiency ?? 0.80) * 100.0 + 4.0));
+                coach.nextSessionGoal = "下一轮目标：放慢初段拉枪 10%，专注走两点间最短直线，把路径直度中位数拉升至 " + targetEff + "% 以上！";
+            }
+            else if (weakestKey == "micro")
+            {
+                int targetLate = Math.Max(4, (int)Math.Round(lateRate * 100.0 * 0.6));
+                coach.nextSessionGoal = "下一轮目标：严格执行“停稳确认 → 再点左键”，把末段 50ms 急点比例降到 " + targetLate + "% 以下！";
+            }
+            else if (weakestKey == "tempo")
+            {
+                int targetMs = Math.Max(260, (int)Math.Round((r.medianDurationMs ?? 420.0) - 45.0));
+                coach.nextSessionGoal = "下一轮目标：在稳住命中率的前提下果断加速初段大甩，把定位到开火中位数推进到 " + targetMs + " ms 左右！";
+            }
+            else if (weakestKey == "smoothness")
+            {
+                int targetSmooth = Math.Min(92, (int)Math.Round(r.smoothnessIndex + 7.0));
+                coach.nextSessionGoal = "下一轮目标：放松握鼠力度，练习恒速跟枪，将速度平滑指数提升到 " + targetSmooth + " 分以上！";
+            }
+            else
+            {
+                coach.nextSessionGoal = "下一轮目标：稳住前后半程节奏一致性，避免后半程手部僵硬，冲击综合评分 " + Math.Min(96, r.overallScore + 5) + "+ 分！";
+            }
+
+            return coach;
+        }
+
+        private static CoachHighlight CreateEncouragement(ScoreItem item, ReportData r, List<ClickTrace> allClicks)
+        {
+            if (item.key == "straightness")
+            {
+                return new CoachHighlight
+                {
+                    title = "弹道超级笔直，拉枪方向感非常出色！",
+                    badge = "路径直度 " + item.score + " 分",
+                    detail = "你的路径直度中位数高达 " + item.metricValue + "，说明你从起点到目标的发力路径很干净，很少出现无意义的画弧绕路。这是高水平拉枪最核心的底子，继续保持！"
+                };
+            }
+            if (item.key == "micro")
+            {
+                return new CoachHighlight
+                {
+                    title = "急停开火非常冷静，微调纪律性拉满！",
+                    badge = "微调定准 " + item.score + " 分",
+                    detail = "末段急点率仅 " + item.metricValue + "，说明你绝大多数时候都能做到“准星停稳再开枪”，而不是靠运气边甩边点。这个好习惯能极大提高你的实战爆头稳定性！"
+                };
+            }
+            if (item.key == "stopping")
+            {
+                return new CoachHighlight
+                {
+                    title = "急停刹得住，控枪手感非常扎实！",
+                    badge = "急停控枪 " + item.score + " 分",
+                    detail = "过冲回拉率控制在了 " + item.metricValue + "，说明你对当前灵敏度和鼠标垫摩擦力的距离感非常敏锐，能精准刹停在目标附近。"
+                };
+            }
+            if (item.key == "tempo")
+            {
+                return new CoachHighlight
+                {
+                    title = "出手果断利落，节奏衔接很流畅！",
+                    badge = "甩枪节奏 " + item.score + " 分",
+                    detail = "移动到点击中位数仅 " + item.metricValue + "，整体拉枪爆发力和开火节奏非常紧凑，具备很强的对枪先手能力！"
+                };
+            }
+            if (item.key == "smoothness")
+            {
+                return new CoachHighlight
+                {
+                    title = "拉动丝滑稳定，速度控制很有质感！",
+                    badge = "跟枪平滑 " + item.score + " 分",
+                    detail = "你的速度平滑评分达到 " + item.score + " 分，鼠标移动连贯顺滑，说明手腕和手臂的发力过渡非常协调，打跟枪和架枪会非常有优势。"
+                };
+            }
+            return new CoachHighlight
+            {
+                title = "全程输出极稳，肌肉记忆在线！",
+                badge = "动作稳定 " + item.score + " 分",
+                detail = "整轮训练的轨迹一致性达到 " + item.score + " 分（" + item.metricValue + "），前后半程手感几乎没有掉线，说明你的基础肌耐力和专注度都很棒！"
+            };
+        }
+
+        private static CoachIssue CreateIssue(ScoreItem item, ReportData r, List<ClickTrace> allClicks, double revRate, double lateRate, double curveRate)
+        {
+            string sev = item.score < 68 ? "high" : (item.score < 82 ? "medium" : "low");
+
+            if (item.key == "stopping")
+            {
+                var ex = allClicks.Where(c => c.reverse.HasValue && c.reverse.Value >= Math.Max(6.0, c.path * 0.05))
+                    .OrderByDescending(c => c.reverse.Value).Take(5).Select(c => c.number).ToList();
+                return new CoachIssue
+                {
+                    title = "部分拉枪出现「甩过头 → 回拉」过冲现象",
+                    severity = sev,
+                    metric = r.reverseShots + " / " + r.usefulShots + " 次过冲 (" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%)",
+                    detail = "在你拉向目标时，有 " + r.reverseShots + " 次轨迹超过了最终点击点再往回拉。这通常是因为初段发力过猛、减速点偏晚，或者手腕在刹车瞬间僵硬反弹。把过冲降下来，你的击杀效率和命中率都会立竿见影地提升。",
+                    exampleShots = ex
+                };
+            }
+            if (item.key == "straightness")
+            {
+                var ex = allClicks.Where(c => c.efficiency.HasValue && c.efficiency.Value < 0.84)
+                    .OrderBy(c => c.efficiency.Value).Take(5).Select(c => c.number).ToList();
+                return new CoachIssue
+                {
+                    title = "轨迹存在弧线偏移，拉枪路径不够直",
+                    severity = sev,
+                    metric = "直度中位数 " + item.metricValue + " · " + r.curvedShots + " 次偏弯",
+                    detail = "部分长距离定位走成了弧线或 S 型折线，这会拉长到达目标的时间并增加微调难度。常见原因是过度依赖单一手腕支点画圆弧，或者眼睛还没完全锁定下一个目标就提前启动了手部。",
+                    exampleShots = ex
+                };
+            }
+            if (item.key == "micro")
+            {
+                var ex = allClicks.Where(c => c.path >= 25.0 && c.last50 >= c.path * 0.20)
+                    .OrderByDescending(c => c.last50 / Math.Max(1.0, c.path)).Take(5).Select(c => c.number).ToList();
+                return new CoachIssue
+                {
+                    title = "点击前 50ms 仍在高速移动（边甩边点）",
+                    severity = sev,
+                    metric = r.lateShots + " / " + r.longShots + " 次末段急点 (" + (lateRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%)",
+                    detail = "有相当比例的长距离拉枪把 20% 以上的路程留在了点击前 50 毫秒，属于“还没停稳就急着开火”。虽然偶尔能蒙中，但极易导致实战中空枪连失。",
+                    exampleShots = ex
+                };
+            }
+            if (item.key == "tempo")
+            {
+                var ex = allClicks.Where(c => c.efficiency.HasValue).OrderByDescending(c => c.durationMs).Take(4).Select(c => c.number).ToList();
+                return new CoachIssue
+                {
+                    title = "单次定位耗时偏长，初段启动或确认略犹豫",
+                    severity = sev,
+                    metric = "移动到点击中位数 " + item.metricValue,
+                    detail = "你的准度控制不错，但从开始移动到最终点下的平均时间偏慢。常见情况是：初段大甩太保守（全程慢速挪动），或者到了目标附近反复确认不敢果断开火。",
+                    exampleShots = ex
+                };
+            }
+            if (item.key == "smoothness")
+            {
+                return new CoachIssue
+                {
+                    title = "连续移动存在速度尖峰，跟枪顺滑度有提升空间",
+                    severity = sev,
+                    metric = "平滑度 " + item.score + " 分 · 尖峰占比 " + (r.spikeRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%",
+                    detail = "在连续移动片段中检测到速度起伏和“加速—急刹—再追”的阶梯感。这往往源于手指捏鼠标过紧导致静摩擦阻力增大，或眼睛在追着准星看而非死死盯住目标。",
+                    exampleShots = new List<int>()
+                };
+            }
+            if (item.key == "consistency")
+            {
+                return new CoachIssue
+                {
+                    title = "整轮动作一致性有波动" + (r.fatigueDriftPct < -2.0 ? "（后半程略显疲劳）" : ""),
+                    severity = sev,
+                    metric = "离散度 IQR " + (r.consistencyIqr * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% · " + item.metricValue,
+                    detail = "部分点击发挥极佳，但穿插着明显走形的失误发。如果后半程直度下降，说明手部肌群开始发紧或注意力分散，建议每轮之间留出短暂的放松间隔。",
+                    exampleShots = allClicks.Where(c => c.efficiency.HasValue).OrderBy(c => c.efficiency.Value).Take(4).Select(c => c.number).ToList()
+                };
+            }
+            return null;
+        }
+
+        private static CoachAdvice CreateAdviceFor(string key, int stepNo, ReportData r, double revRate, double lateRate)
+        {
+            string step = "0" + stepNo;
+            if (key == "stopping")
+            {
+                return new CoachAdvice
+                {
+                    step = step,
+                    title = "练「故意欠冲 5%」的两段式急停（BardOZ 练法）",
+                    detail = "刻意把每一次拉枪拆成两段：① 第一段大甩故意停在目标前 90%~95% 的位置（宁可差一点点，也绝不甩过头）；② 第二段用手指/手腕极轻地补齐最后一点微调并立刻点射。坚持练 3 天，过冲回拉会大幅消失！",
+                    cue = "心理暗示：宁可短一毫米再轻推，也不要甩过头再往回拽。"
+                };
+            }
+            if (key == "straightness")
+            {
+                return new CoachAdvice
+                {
+                    step = step,
+                    title = "用「Pokeball 模式」强制拉直初段弹道",
+                    detail = "进入静态场景后，先用眼睛死锁下一个目标，再让手臂沿直线平滑推过去；如果是中远距离目标，让前臂/大臂一起带动，不要死钉着手腕画扇形圆弧。",
+                    cue = "心理暗示：眼先到、手再动，两点之间只走一条笔直的线。"
+                };
+            }
+            if (key == "micro")
+            {
+                return new CoachAdvice
+                {
+                    step = step,
+                    title = "执行「确认静止 → 点击」的 100ms 定准纪律",
+                    detail = "前 5 分钟先不要看分数！强制自己在每一发准星完全贴合目标并静止一瞬间后再按左键，把“稳准”刻进肌肉记忆，等命中率稳定在 92% 以上再逐步加速。",
+                    cue = "心理暗示：不确认绝不开枪，宁慢 50ms 也要一发带走。"
+                };
+            }
+            if (key == "tempo")
+            {
+                return new CoachAdvice
+                {
+                    step = step,
+                    title = "分离加速：初段大甩提速 20%，微调保持冷静",
+                    detail = "你不需要把整个过程都变慌乱，而是把「初段大甩」的爆发速度提起来！用“快拉 + 轻停 + 果断点”的节拍感去打，就像跟着节拍器一样，拉到目标附近立刻微调开火、不再反复犹豫。",
+                    cue = "心理暗示：第一段要像鞭子一样快，第二段像绣花一样轻，确认即刻开火。"
+                };
+            }
+            if (key == "smoothness")
+            {
+                return new CoachAdvice
+                {
+                    step = step,
+                    title = "眼睛盯死目标本体 + 轻握匀速跟枪",
+                    detail = "练跟枪时千万别盯着自己的准星看，而是盯住目标边缘的移动速度；把握鼠力度降低 30%，用整个前臂平稳滑动，尽量避免手腕一顿一顿地“抖着追”。",
+                    cue = "心理暗示：只看目标不看准星，像用画笔匀速描线一样拖动鼠标。"
+                };
+            }
+            return new CoachAdvice
+            {
+                step = step,
+                title = "建立固定热身节拍，消除动作随机波动",
+                detail = "每次练枪前先打 2 轮低压力热身找回距离感，确保桌面高度、手臂支点位置与平时一致；每打 3 轮放松握鼠手 15 秒，防止后半程肌肉发紧导致轨迹变形。",
+                cue = "心理暗示：每一发用同样的发力模板，追求 100% 可复制的手感。"
+            };
+        }
+
+        private static void BuildRecommendedDrills(ReportData r, List<ScoreItem> items)
+        {
+            var drills = new List<DrillRecommendation>();
+            var rankedWeak = items.OrderBy(x => x.score).ToList();
+            var addedKeys = new HashSet<string>();
+
+            // Always pick top 3 weaknesses first, plus 1 complementary drill
+            foreach (var it in rankedWeak)
+            {
+                if (drills.Count >= 4) break;
+                if (addedKeys.Contains(it.key)) continue;
+                addedKeys.Add(it.key);
+                drills.Add(CreateDrillFor(it, r));
+            }
+
+            r.recommendedDrills = drills;
+
+            // Build personalized 20-minute routine
+            var routine = new List<RoutineStep>();
+            var w1 = drills[0];
+            var w2 = drills.Count > 1 ? drills[1] : drills[0];
+            var w3 = drills.Count > 2 ? drills[2] : drills[0];
+
+            routine.Add(new RoutineStep
+            {
+                phase = "阶段 1 · 激活热身",
+                minutes = "4 分钟",
+                kovaaks = "Centering I 180 no strafes",
+                aimlabs = "Smoothsphere / VT Centering",
+                focus = "放松手腕与前臂，激活匀速滑动手感，不做极限拉枪。"
+            });
+            routine.Add(new RoutineStep
+            {
+                phase = "阶段 2 · 核心短板攻坚",
+                minutes = "8 分钟",
+                kovaaks = w1.kovaaksName,
+                aimlabs = w1.aimlabsName,
+                focus = "重点攻克【" + w1.focusTag + "】：" + w1.method
+            });
+            routine.Add(new RoutineStep
+            {
+                phase = "阶段 3 · 次要短板补强",
+                minutes = "5 分钟",
+                kovaaks = w2.kovaaksName,
+                aimlabs = w2.aimlabsName,
+                focus = "强化【" + w2.focusTag + "】，把上一阶段的感觉迁移到新场景中。"
+            });
+            routine.Add(new RoutineStep
+            {
+                phase = "阶段 4 · 实战节奏巩固",
+                minutes = "3 分钟",
+                kovaaks = w3.kovaaksName,
+                aimlabs = w3.aimlabsName,
+                focus = "以实战心态打完最后 3 轮，退出游戏用 AimTrace 对比复盘！"
+            });
+            r.routinePlan = routine;
+        }
+
+        private static DrillRecommendation CreateDrillFor(ScoreItem item, ReportData r)
+        {
+            if (item.key == "stopping")
+            {
+                return new DrillRecommendation
+                {
+                    focusKey = item.key,
+                    focusTag = "改善过冲回拉",
+                    kovaaksName = "Pokeball Frenzy Auto Small / 1w4ts reload",
+                    aimlabsName = "Sixshot Ultimate / VT 1w4ts",
+                    category = "静态急停 · Stopping",
+                    difficulty = "核心推荐",
+                    duration = "6~8 分钟（6~8 轮）",
+                    reason = "你的急停控枪评分 " + item.score + " 分（" + item.metricValue + "），Pokeball 与小目标点射能最直接地惩罚过冲，强迫大脑学会提前减速刹停。",
+                    method = "全程练习「初段快甩到 95% + 极轻微调补齐」，追求零回拉，哪怕先牺牲一点速度也要把刹车练干脆。"
+                };
+            }
+            if (item.key == "straightness")
+            {
+                return new DrillRecommendation
+                {
+                    focusKey = item.key,
+                    focusTag = "拉直甩枪路径",
+                    kovaaksName = "Pokeball 1w4ts / ww3t Voltaic",
+                    aimlabsName = "Gridshot Precision / VT ww3t",
+                    category = "弹道效率 · Straightness",
+                    difficulty = "核心推荐",
+                    duration = "5~6 分钟（5 轮）",
+                    reason = "你的路径直度评分 " + item.score + " 分（" + item.metricValue + "），大间距水平与斜向靶位能有效矫正画弧习惯。",
+                    method = "长按或点射拉枪时眼睛先锁定下一靶位，用前臂带动沿两点最短直线推进，避免只靠手腕画圆弧。"
+                };
+            }
+            if (item.key == "micro")
+            {
+                return new DrillRecommendation
+                {
+                    focusKey = item.key,
+                    focusTag = "强化微调定准",
+                    kovaaksName = "1wall6targets small / VT Floating Heads 400%",
+                    aimlabsName = "Microshot Precision / Sixshot Ultimate",
+                    category = "终段微调 · Micro-Adjust",
+                    difficulty = "精度进阶",
+                    duration = "5~6 分钟（5 轮）",
+                    reason = "你的微调定准评分 " + item.score + " 分（" + item.metricValue + "），极小靶位要求必须完全停稳才能命中，专治“边甩边点”。",
+                    method = "目标命中率保持在 92% 以上，刻意感受准星停在靶心一瞬间再轻点左键的清脆节奏。"
+                };
+            }
+            if (item.key == "tempo")
+            {
+                return new DrillRecommendation
+                {
+                    focusKey = item.key,
+                    focusTag = "提升甩枪节奏",
+                    kovaaksName = "1w4ts Voltaic / Tile Frenzy 180 Strafing",
+                    aimlabsName = "Spidershot Speed / VT 1w4ts",
+                    category = "爆发节奏 · Tempo",
+                    difficulty = "提速进阶",
+                    duration = "5 分钟（5 轮）",
+                    reason = "你的甩枪节奏评分 " + item.score + " 分（中位耗时 " + item.metricValue + "），中大体积高频靶位能帮你打破犹豫、拉高初段大甩速度。",
+                    method = "初段拉枪刻意提速 15%~20%，到达目标区后立刻果断微调开火，把每轮节奏打成均匀节拍。"
+                };
+            }
+            if (item.key == "smoothness")
+            {
+                return new DrillRecommendation
+                {
+                    focusKey = item.key,
+                    focusTag = "提升跟枪平滑度",
+                    kovaaksName = "Smoothbot Voltaic / Centering II 180",
+                    aimlabsName = "Smoothsphere / VT Smoothbot",
+                    category = "匀速跟枪 · Smoothness",
+                    difficulty = "手部松弛",
+                    duration = "5~6 分钟（5 轮）",
+                    reason = "你的跟枪平滑评分 " + item.score + " 分，恒速大角度跟枪最能消除手腕抽搐与“加速—急刹”尖峰。",
+                    method = "降低握鼠力度，眼睛盯住目标边缘而非准星，用前臂平稳匀速划动，追求速度曲线如丝般顺滑。"
+                };
+            }
+            return new DrillRecommendation
+            {
+                focusKey = item.key,
+                focusTag = "巩固动作稳定性",
+                kovaaksName = "voxTargetSwitch Click / Pasu Voltaic Easy",
+                aimlabsName = "Switchtrack / VT Pasu",
+                category = "综合稳定 · Consistency",
+                difficulty = "综合迁移",
+                duration = "5 分钟（5 轮）",
+                reason = "你的动作稳定评分 " + item.score + " 分，动态切换与追踪结合场景能把单项技巧稳定转化为实战肌肉记忆。",
+                method = "保持均匀呼吸与固定坐姿，每打完 2 轮甩手腕放松 15 秒，力争后半程分数高于前半程。"
+            };
+        }
+
+        private static TensionAnalysis AnalyzeHandTension(List<Sample> samples, ReportData r, List<ClickTrace> allClicks, long maxTimeUs)
+        {
+            var res = new TensionAnalysis
+            {
+                signals = new List<TensionSignal>(),
+                relaxationTips = new List<string>(),
+                segmentTension = new int[10]
+            };
+
+            if (samples.Count < 40 || maxTimeUs <= 0)
+            {
+                res.index = 0;
+                res.level = "relaxed";
+                res.label = "待采集样本";
+                res.verdict = "本轮有效轨迹样本不足，完成一轮 60 秒练枪后即可精准评估手部紧张度与是否绷紧过度。";
+                return res;
+            }
+
+            // 1. Sample-level Micro-Jitter (rapid X/Y sign-flips during fine low-speed aiming) & 10-segment tension tracking
+            int finePairs = 0;
+            int jitterFlips = 0;
+            int firstHalfFine = 0, firstHalfFlips = 0;
+            int secondHalfFine = 0, secondHalfFlips = 0;
+            int[] segFine = new int[10];
+            int[] segFlips = new int[10];
+            int[] segClickTotal = new int[10];
+            int[] segClickTwitch = new int[10];
+
+            long midUs = maxTimeUs / 2;
+
+            // 2. Click-Impact Twitch (involuntary displacement within 0..+28ms after left_down when pre-click was settling)
+            int evaluatedClicks = 0;
+            int twitchClicks = 0;
+
+            for (int i = 1; i < samples.Count; i++)
+            {
+                Sample prev = samples[i - 1];
+                Sample cur = samples[i];
+                long dt = cur.TimeUs - prev.TimeUs;
+                int seg = (int)Math.Min(9, Math.Max(0, (cur.TimeUs * 10) / Math.Max(1L, maxTimeUs)));
+
+                if (dt > 0 && dt <= 35000 && prev.HasMotion && cur.HasMotion)
+                {
+                    double dPrev = Length(prev.X, prev.Y);
+                    double dCur = Length(cur.X, cur.Y);
+                    // Fine micro-control range (1..9 counts per poll)
+                    if (dPrev >= 1.0 && dPrev <= 9.0 && dCur >= 1.0 && dCur <= 9.0)
+                    {
+                        finePairs++;
+                        segFine[seg]++;
+                        bool flip = (prev.X != 0 && cur.X != 0 && ((prev.X > 0 && cur.X < 0) || (prev.X < 0 && cur.X > 0)))
+                                 || (prev.Y != 0 && cur.Y != 0 && ((prev.Y > 0 && cur.Y < 0) || (prev.Y < 0 && cur.Y > 0)));
+                        if (flip)
+                        {
+                            jitterFlips++;
+                            segFlips[seg]++;
+                        }
+                        if (cur.TimeUs < midUs)
+                        {
+                            firstHalfFine++;
+                            if (flip) firstHalfFlips++;
+                        }
+                        else
+                        {
+                            secondHalfFine++;
+                            if (flip) secondHalfFlips++;
+                        }
+                    }
+                }
+
+                if (cur.Down)
+                {
+                    evaluatedClicks++;
+                    segClickTotal[seg]++;
+                    // Measure displacement in [t_down, t_down + 28ms] vs pre-click settle speed
+                    double postDisp = 0.0;
+                    for (int j = i; j < samples.Count; j++)
+                    {
+                        if (samples[j].TimeUs - cur.TimeUs > 28000) break;
+                        postDisp += Length(samples[j].X, samples[j].Y);
+                    }
+                    double preDisp = 0.0;
+                    for (int j = i - 1; j >= 0; j--)
+                    {
+                        if (cur.TimeUs - samples[j].TimeUs > 35000) break;
+                        preDisp += Length(samples[j].X, samples[j].Y);
+                    }
+                    // If player was relatively settled (< 16 counts in pre-35ms) OR jumped sharply right at click (>= 6 counts in 28ms)
+                    if (postDisp >= 6.0 && (preDisp <= 18.0 || postDisp > preDisp * 0.95))
+                    {
+                        twitchClicks++;
+                        segClickTwitch[seg]++;
+                    }
+                }
+            }
+
+            double microJitterRate = finePairs >= 20 ? (double)jitterFlips / finePairs : 0.06;
+            double clickTwitchRate = evaluatedClicks >= 5 ? (double)twitchClicks / evaluatedClicks : 0.08;
+            double stiffBrakeRate = r.usefulShots >= 5 ? (double)r.reverseShots / r.usefulShots : 0.10;
+            double stictionRate = r.spikeRate;
+
+            double jitter1 = firstHalfFine >= 15 ? (double)firstHalfFlips / firstHalfFine : microJitterRate;
+            double jitter2 = secondHalfFine >= 15 ? (double)secondHalfFlips / secondHalfFine : microJitterRate;
+            double jitterCreepPct = (jitter2 - jitter1) * 100.0;
+            double effDropPct = Math.Max(0.0, -r.fatigueDriftPct);
+            double lateCreepPct = Math.Round(jitterCreepPct + effDropPct * 1.2, 1);
+
+            // Convert each signal to 0-100 Tension Intensity (0 = super relaxed, 100 = death grip)
+            // Typical healthy micro-jitter flip rate in fine aim is ~8-16%; >22% noticeable; >32% severe
+            int sJitter = (int)Math.Round(Clamp((microJitterRate - 0.06) * 280.0, 6.0, 98.0));
+            // Typical healthy click-twitch is <12%; 15-28% mild/moderate; >35% severe finger clenching
+            int sTwitch = (int)Math.Round(Clamp((clickTwitchRate - 0.04) * 210.0, 5.0, 98.0));
+            // Stiff braking rebound: <10% relaxed, 15-25% noticeable, >30% severe
+            int sBrake = (int)Math.Round(Clamp(stiffBrakeRate * 240.0, 5.0, 98.0));
+            // Stiction / jerk spikes: <4% relaxed, 8-15% moderate, >18% severe
+            int sStiction = (int)Math.Round(Clamp(stictionRate * 420.0 + Math.Max(0.0, 88.0 - r.smoothnessIndex) * 1.1, 6.0, 98.0));
+            // Late-session tension creep
+            int sCreep = (int)Math.Round(Clamp(22.0 + Math.Max(0.0, lateCreepPct) * 8.5, 8.0, 96.0));
+
+            int overallTension = (int)Math.Round(Clamp(
+                sJitter * 0.28 + sTwitch * 0.24 + sBrake * 0.22 + sStiction * 0.14 + sCreep * 0.12,
+                5.0, 99.0));
+
+            // 10-segment session tension curve
+            for (int seg = 0; seg < 10; seg++)
+            {
+                double segJ = segFine[seg] >= 5 ? (double)segFlips[seg] / segFine[seg] : microJitterRate;
+                double segT = segClickTotal[seg] >= 2 ? (double)segClickTwitch[seg] / segClickTotal[seg] : clickTwitchRate;
+                int segVal = (int)Math.Round(Clamp(
+                    Clamp((segJ - 0.05) * 260.0, 8.0, 96.0) * 0.55 +
+                    Clamp((segT - 0.03) * 200.0, 8.0, 96.0) * 0.45,
+                    10.0, 96.0));
+                res.segmentTension[seg] = segVal;
+            }
+
+            res.index = overallTension;
+            res.microJitterRate = Math.Round(microJitterRate, 4);
+            res.clickTwitchRate = Math.Round(clickTwitchRate, 4);
+            res.stiffBrakeRate = Math.Round(stiffBrakeRate, 4);
+            res.stictionRate = Math.Round(stictionRate, 4);
+            res.lateCreepPct = lateCreepPct;
+
+            if (overallTension <= 32)
+            {
+                res.level = "relaxed";
+                res.label = "松弛流畅 · 手感极佳";
+                res.isOverTense = false;
+                res.verdict = "本轮练习你的手部整体非常放松！细微定位几乎没有对抗性抖动，点击瞬间也很干脆，没有出现死捏鼠标或过度绷紧的迹象，属于高分段最理想的发力状态。";
+            }
+            else if (overallTension <= 54)
+            {
+                res.level = "mild";
+                res.label = "轻度专注紧绷 · 正常区间";
+                res.isOverTense = false;
+                res.verdict = "本轮没有严重的过度绷紧问题，属于正常的专注发力区间；不过在部分关键急停或点按瞬间能看到轻微的手部收紧痕迹，练习时提醒自己再放松 15% 握力，微调会更丝滑。";
+            }
+            else if (overallTension <= 74)
+            {
+                res.level = "high";
+                res.label = "明显绷紧 · 建议降力放松";
+                res.isOverTense = true;
+                res.verdict = "检测到本轮练习存在【较明显的手部绷紧】！你可能在追求高分或急停时无意识加大了捏鼠标与下压鼠标垫的力度，已经引发了可见的微颤、点按压抖或僵硬回拉，这会直接锁死你的微调上限。";
+            }
+            else
+            {
+                res.level = "severe";
+                res.label = "过度绷紧预警 · 死捏鼠标";
+                res.isOverTense = true;
+                res.verdict = "⚠️ 检测到明显的【手部过度绷紧 / 死捏鼠标】状态！高张力导致手腕与手指肌群相互较劲，不仅大幅降低控枪精度，长期这样练还容易引发手腕/小臂酸痛疲劳。强烈建议先暂停 2 分钟做手部拉伸，再以 40% 轻握力度重开！";
+            }
+
+            res.signals.Add(new TensionSignal
+            {
+                key = "jitter",
+                name = "微调高频抖动",
+                score = sJitter,
+                valueText = (microJitterRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 反向微颤",
+                status = sJitter <= 36 ? "good" : (sJitter <= 62 ? "warn" : "bad"),
+                detail = sJitter <= 36
+                    ? "细微定位时方向切换干净，手指与手腕没有发紧发抖。"
+                    : "慢速微调时出现高频小幅反向抖动，通常是手指捏鼠标太用力导致拮抗肌发紧。"
+            });
+            res.signals.Add(new TensionSignal
+            {
+                key = "twitch",
+                name = "点击瞬时压抖",
+                score = sTwitch,
+                valueText = (clickTwitchRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 点按偏移",
+                status = sTwitch <= 36 ? "good" : (sTwitch <= 62 ? "warn" : "bad"),
+                detail = sTwitch <= 36
+                    ? "按左键瞬间鼠标非常稳，开火发力与移动控制分离得很好。"
+                    : "按下左键前后 28ms 内出现明显位移跳动，说明食指砸键过重或整只手同步发力攥紧。"
+            });
+            res.signals.Add(new TensionSignal
+            {
+                key = "brake",
+                name = "急停僵硬反弹",
+                score = sBrake,
+                valueText = (stiffBrakeRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 过冲回拉",
+                status = sBrake <= 36 ? "good" : (sBrake <= 62 ? "warn" : "bad"),
+                detail = sBrake <= 36
+                    ? "减速缓冲柔和自然，急停时手臂和手腕没有硬邦邦的反弹。"
+                    : "拉枪刹停偏硬偏晚，肌肉骤然锁死产生惯性过冲后再硬拽回来。"
+            });
+            res.signals.Add(new TensionSignal
+            {
+                key = "stiction",
+                name = "下压粘滞卡顿",
+                score = sStiction,
+                valueText = (stictionRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 速度尖峰",
+                status = sStiction <= 36 ? "good" : (sStiction <= 62 ? "warn" : "bad"),
+                detail = sStiction <= 36
+                    ? "鼠标在垫子上滑动阻尼均匀，没有把手掌死压进鼠标垫。"
+                    : "轨迹存在粘滞后突然窜动的尖峰，注意不要把掌根或手指往下压进鼠标垫里。"
+            });
+            res.signals.Add(new TensionSignal
+            {
+                key = "creep",
+                name = "后半程紧绷累积",
+                score = sCreep,
+                valueText = (lateCreepPct >= 0 ? "+" : "") + lateCreepPct.ToString("0.0", CultureInfo.InvariantCulture) + "% 变化",
+                status = sCreep <= 38 ? "good" : (sCreep <= 62 ? "warn" : "bad"),
+                detail = sCreep <= 38
+                    ? "前后半程松弛度保持一致，长时间练枪依然能稳住手部状态。"
+                    : "随着轮次推进，后半程抖动增加或直度下降，说明专注久了手部开始不自觉发紧。"
+            });
+
+            // Tailored relaxation tips
+            if (sTwitch > 42)
+                res.relaxationTips.Add("【独立食指轻点】专门打 2 轮低速静态靶，刻意把拇指和无名指松开到“刚好不会掉鼠”的程度，只用食指指肚轻触点击，消除按左键时整只手一起攥紧的反射。");
+            if (sJitter > 42)
+                res.relaxationTips.Add("【30% 握力复位法】练枪前先把鼠标当鸡蛋一样轻拿 30 秒，感受小臂和虎口完全不鼓起的状态；每当觉得准星在抖，立刻松手张开五指 3 秒再重新轻握。");
+            if (sBrake > 42)
+                res.relaxationTips.Add("【呼吸节奏防僵硬】很多玩家打到高连击会无意识憋气导致全身发紧！保持均匀鼻吸口呼，拉枪到目标前提前呼气松肩，急停会瞬间变柔和。");
+            if (sStiction > 40)
+                res.relaxationTips.Add("【解除垂直下压力】检查是否因为想“稳住准星”而把鼠标往垫子里按。水平滑动时只需要轻贴表面，减少垂直压力能让微调启动顺滑一倍。");
+            if (res.relaxationTips.Count < 3)
+                res.relaxationTips.Add("【每 3 轮 15 秒松腕仪式】即使当前松弛度很好，也建议每打完 3 轮松开鼠标甩甩手腕、放松肩膀，防止隐性疲劳在不知不觉中积累成死捏习惯。");
+
+            return res;
+        }
+
+        private static string GradeOf(int score)
+        {
+            if (score >= 93) return "S+";
+            if (score >= 86) return "S";
+            if (score >= 78) return "A";
+            if (score >= 68) return "B";
+            if (score >= 55) return "C";
+            return "D";
+        }
+
+        private static double Length(double x, double y)
+        {
+            return Math.Sqrt(x * x + y * y);
+        }
+
+        private static double Clamp(double v, double min, double max)
+        {
+            return v < min ? min : (v > max ? max : v);
+        }
+
+        private static double? Median(List<double> values)
+        {
+            if (values == null || values.Count == 0) return null;
+            var sorted = new List<double>(values);
+            sorted.Sort();
+            int mid = sorted.Count / 2;
+            if ((sorted.Count & 1) == 1) return sorted[mid];
+            return (sorted[mid - 1] + sorted[mid]) * 0.5;
+        }
+
+        private static double ComputeIqr(List<double> values)
+        {
+            if (values == null || values.Count < 4) return 0.08;
+            var sorted = new List<double>(values);
+            sorted.Sort();
+            double q1 = sorted[(int)(sorted.Count * 0.25)];
+            double q3 = sorted[(int)(sorted.Count * 0.75)];
+            return Math.Max(0.0, q3 - q1);
+        }
+
+        private static double ComputeCv(List<double> values)
+        {
+            if (values == null || values.Count < 4) return 0.30;
+            double mean = 0;
+            foreach (var v in values) mean += v;
+            mean /= values.Count;
+            if (mean <= 1e-6) return 0.30;
+            double sumSq = 0;
+            foreach (var v in values) { double d = v - mean; sumSq += d * d; }
+            return Math.Sqrt(sumSq / values.Count) / mean;
+        }
+    }
+}

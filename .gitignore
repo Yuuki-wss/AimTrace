@@ -1,0 +1,10 @@
+backup/
+share_pkg/
+*.exe
+*.ico
+*.zip
+*.capture
+*.csv
+*.html
+!ReportTemplate.html
+*.tmp
