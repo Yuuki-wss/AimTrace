@@ -33,8 +33,29 @@ namespace AimTrace
         private readonly TextBox locationBox;
         private readonly ModernButton selectFolderBtn;
         private readonly ComboBox gripCombo;
+        private readonly TextBox dpiBox;
+        private readonly TextBox sensBox;
+        private readonly ComboBox scaleCombo;
+        private readonly ModernButton autoSensBtn;
         private readonly ModernToggle autoStartToggle;
         private bool changingGrip;
+        private bool changingSens;
+
+        private sealed class ScaleOption
+        {
+            public string Key;
+            public string Label;
+            public override string ToString() { return Label; }
+        }
+
+        private static readonly ScaleOption[] ScaleOptions = new[]
+        {
+            new ScaleOption { Key = "valorant", Label = "Valorant" },
+            new ScaleOption { Key = "cs2", Label = "CS2 / Apex" },
+            new ScaleOption { Key = "ow2", Label = "OW2 / COD" },
+            new ScaleOption { Key = "r6", Label = "R6 Siege" },
+            new ScaleOption { Key = "cm360", Label = "cm/360°" }
+        };
 
         private sealed class GripOption
         {
@@ -95,7 +116,7 @@ namespace AimTrace
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(560, 560);
+            ClientSize = new Size(560, 622);
             DoubleBuffered = true;
 
             appIcon = AppIconFactory.CreateAppIcon(48);
@@ -226,11 +247,11 @@ namespace AimTrace
             summaryCard.Controls.Add(summaryDrill);
             Controls.Add(summaryCard);
 
-            // --- Card 2: Monitor Status, Grip & Folder Settings ---
+            // --- Card 2: Monitor Status, Grip, Sensitivity & Folder Settings ---
             var configCard = new RoundedCard
             {
                 Location = new Point(22, 238),
-                Size = new Size(516, 226),
+                Size = new Size(516, 288),
                 FillColor = Theme.Card,
                 BorderColor = Theme.Border
             };
@@ -324,10 +345,115 @@ namespace AimTrace
                 }
             };
 
+            var sensLabel = new Label
+            {
+                Text = "灵敏度调试配置（支持自动读取 KovaaK’s / Aimlabs，也可手动填写）",
+                UseMnemonic = false,
+                Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold),
+                ForeColor = Theme.TextMuted,
+                BackColor = Theme.Card,
+                Location = new Point(16, 140),
+                AutoSize = true
+            };
+
+            var dpiTag = new Label
+            {
+                Text = "DPI",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = Theme.TextDim,
+                BackColor = Theme.Card,
+                Location = new Point(16, 169),
+                AutoSize = true
+            };
+            var dpiWrap = new RoundedCard
+            {
+                Location = new Point(46, 162),
+                Size = new Size(76, 32),
+                CornerRadius = 7,
+                FillColor = Theme.InputBg,
+                BorderColor = Theme.Border,
+                BackColor = Theme.Card
+            };
+            dpiBox = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.InputBg,
+                ForeColor = Theme.TextPrimary,
+                Font = new Font("Segoe UI", 9.5f),
+                Location = new Point(8, 7),
+                Size = new Size(60, 19)
+            };
+            dpiBox.TextChanged += (s, e) => SaveSensFromInputs();
+            dpiWrap.Controls.Add(dpiBox);
+
+            var sensTag = new Label
+            {
+                Text = "灵敏度",
+                Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold),
+                ForeColor = Theme.TextDim,
+                BackColor = Theme.Card,
+                Location = new Point(130, 169),
+                AutoSize = true
+            };
+            var sensWrap = new RoundedCard
+            {
+                Location = new Point(176, 162),
+                Size = new Size(86, 32),
+                CornerRadius = 7,
+                FillColor = Theme.InputBg,
+                BorderColor = Theme.Border,
+                BackColor = Theme.Card
+            };
+            sensBox = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.InputBg,
+                ForeColor = Theme.TextPrimary,
+                Font = new Font("Segoe UI", 9.5f),
+                Location = new Point(8, 7),
+                Size = new Size(70, 19)
+            };
+            sensBox.TextChanged += (s, e) => SaveSensFromInputs();
+            sensWrap.Controls.Add(sensBox);
+
+            scaleCombo = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                BackColor = Theme.InputBg,
+                ForeColor = Theme.TextPrimary,
+                Font = new Font("Microsoft YaHei UI", 8.8f),
+                ItemHeight = 24,
+                Location = new Point(270, 163),
+                Size = new Size(128, 30)
+            };
+            foreach (var sc in ScaleOptions) scaleCombo.Items.Add(sc);
+            scaleCombo.DrawItem += (s, e) =>
+            {
+                if (e.Index < 0) return;
+                bool sel = (e.State & DrawItemState.Selected) != 0;
+                Color bg = sel ? Color.FromArgb(24, 54, 72) : Theme.InputBg;
+                Color fg = sel ? Theme.Cyan : Theme.TextPrimary;
+                using (var br = new SolidBrush(bg)) e.Graphics.FillRectangle(br, e.Bounds);
+                var textRect = new Rectangle(e.Bounds.X + 7, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, scaleCombo.Items[e.Index].ToString(), scaleCombo.Font, textRect, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            scaleCombo.SelectedIndexChanged += (s, e) => SaveSensFromInputs();
+
+            autoSensBtn = new ModernButton
+            {
+                Text = "自动读取",
+                Location = new Point(406, 162),
+                Size = new Size(94, 32),
+                BackColor = Theme.Card
+            };
+            autoSensBtn.Click += (s, e) => AutoReadSensitivity();
+
             autoStartToggle = new ModernToggle
             {
                 Text = "登录 Windows 后自动在托盘启动后台监控",
-                Location = new Point(16, 142),
+                Location = new Point(16, 204),
                 Size = new Size(480, 28),
                 BackColor = Theme.Card
             };
@@ -340,7 +466,7 @@ namespace AimTrace
                 Font = new Font("Microsoft YaHei UI", 8.5f),
                 ForeColor = Theme.TextDim,
                 BackColor = Theme.Card,
-                Location = new Point(16, 174),
+                Location = new Point(16, 236),
                 Size = new Size(484, 20)
             };
 
@@ -348,10 +474,11 @@ namespace AimTrace
             {
                 Text = "",
                 UseMnemonic = false,
+                AutoEllipsis = true,
                 Font = new Font("Microsoft YaHei UI", 8.5f),
                 ForeColor = Theme.Cyan,
                 BackColor = Theme.Card,
-                Location = new Point(16, 196),
+                Location = new Point(16, 258),
                 Size = new Size(484, 20)
             };
 
@@ -360,6 +487,13 @@ namespace AimTrace
             configCard.Controls.Add(selectFolderBtn);
             configCard.Controls.Add(gripLabel);
             configCard.Controls.Add(gripCombo);
+            configCard.Controls.Add(sensLabel);
+            configCard.Controls.Add(dpiTag);
+            configCard.Controls.Add(dpiWrap);
+            configCard.Controls.Add(sensTag);
+            configCard.Controls.Add(sensWrap);
+            configCard.Controls.Add(scaleCombo);
+            configCard.Controls.Add(autoSensBtn);
             configCard.Controls.Add(autoStartToggle);
             configCard.Controls.Add(activityDetail);
             configCard.Controls.Add(saveStatus);
@@ -369,7 +503,7 @@ namespace AimTrace
             openReportBtn = new ModernButton
             {
                 Text = "打开最新复盘报告",
-                Location = new Point(22, 480),
+                Location = new Point(22, 542),
                 Size = new Size(192, 42)
             };
             openReportBtn.ApplyPrimaryStyle();
@@ -378,7 +512,7 @@ namespace AimTrace
             importCsvBtn = new ModernButton
             {
                 Text = "导入 CSV 重新分析",
-                Location = new Point(224, 480),
+                Location = new Point(224, 542),
                 Size = new Size(156, 42)
             };
             importCsvBtn.Click += (s, e) => ImportCsv();
@@ -386,7 +520,7 @@ namespace AimTrace
             openFolderBtn = new ModernButton
             {
                 Text = "打开报告目录",
-                Location = new Point(390, 480),
+                Location = new Point(390, 542),
                 Size = new Size(148, 42)
             };
             openFolderBtn.Click += (s, e) => OpenFolder();
@@ -394,7 +528,7 @@ namespace AimTrace
             retryBtn = new ModernButton
             {
                 Text = "重试保存",
-                Location = new Point(448, 528),
+                Location = new Point(448, 590),
                 Size = new Size(90, 24),
                 Visible = false
             };
@@ -402,11 +536,11 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.1 · 绿色免安装单文件，可直接发给朋友使用（含握法分析与紧张度检测）",
+                Text = "AimTrace v2.2 · 含六维评分、握法图解、手部紧张度检测与动态灵敏度调试",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,
-                Location = new Point(24, 531),
+                Location = new Point(24, 593),
                 AutoSize = true
             };
 
@@ -448,6 +582,7 @@ namespace AimTrace
         {
             locationBox.Text = settings.ReportFolder ?? "尚未选择文件夹";
             SyncGripSelection();
+            SyncSensitivityInputs();
             SyncAutoStart();
             LoadLatestSummaryFromDisk();
 
@@ -503,6 +638,77 @@ namespace AimTrace
             finally
             {
                 changingGrip = false;
+            }
+        }
+
+        private void SyncSensitivityInputs()
+        {
+            changingSens = true;
+            try
+            {
+                var p = settings.Sensitivity ?? SensitivityDetector.AutoDetect(null);
+                dpiBox.Text = (p.dpi > 0 ? p.dpi : 800).ToString();
+                sensBox.Text = p.sens > 0 ? p.sens.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "";
+                string norm = SensitivityDetector.NormalizeScale(p.scale);
+                int idx = 0;
+                for (int i = 0; i < ScaleOptions.Length; i++)
+                {
+                    if (ScaleOptions[i].Key == norm) { idx = i; break; }
+                }
+                scaleCombo.SelectedIndex = idx;
+            }
+            finally
+            {
+                changingSens = false;
+            }
+        }
+
+        private void SaveSensFromInputs()
+        {
+            if (changingSens) return;
+            int dpi;
+            if (!int.TryParse(dpiBox.Text.Trim(), out dpi) || dpi < 100 || dpi > 32000) return;
+            double sens = 0;
+            double.TryParse(sensBox.Text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sens);
+            var sc = scaleCombo.SelectedItem as ScaleOption;
+            string scale = sc != null ? sc.Key : "valorant";
+
+            var cur = settings.Sensitivity ?? new SensitivityProfile();
+            cur.dpi = dpi;
+            cur.sens = sens > 0 ? Math.Round(sens, 4) : 0;
+            cur.scale = scale;
+            cur.detectedFrom = "手动设置 (" + SensitivityDetector.ScaleDisplayName(scale) + ")";
+            settings.SaveSensitivityProfile(cur);
+
+            if (cur.sens > 0)
+            {
+                double cm = SensitivityDetector.ComputeCm360(cur.dpi, cur.sens, cur.scale);
+                saveStatus.Text = "灵敏度已保存：DPI " + cur.dpi + " · 灵敏度 " + cur.sens.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "（约 " + cm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " cm/360°）";
+                saveStatus.ForeColor = Theme.Cyan;
+            }
+        }
+
+        private void AutoReadSensitivity()
+        {
+            var detected = SensitivityDetector.AutoDetect(null);
+            // Keep user's DPI if Aimlabs didn't report one
+            int curDpi;
+            if (detected.aimlabsDpi < 100 && int.TryParse(dpiBox.Text.Trim(), out curDpi) && curDpi >= 100 && curDpi <= 32000)
+                detected.dpi = curDpi;
+
+            settings.SaveSensitivityProfile(detected);
+            SyncSensitivityInputs();
+
+            if (detected.sens > 0)
+            {
+                double cm = SensitivityDetector.ComputeCm360(detected.dpi, detected.sens, detected.scale);
+                saveStatus.Text = detected.detectedFrom + " · " + detected.sens.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "（DPI " + detected.dpi + " ≈ " + cm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " cm/360°，请核对实际 DPI）";
+                saveStatus.ForeColor = Theme.Emerald;
+            }
+            else
+            {
+                saveStatus.Text = "未在本地找到 KovaaK’s / Aimlabs 灵敏度配置，请直接在左侧手动填写 DPI 与灵敏度。";
+                saveStatus.ForeColor = Theme.Amber;
             }
         }
 
@@ -789,11 +995,10 @@ namespace AimTrace
                 try
                 {
                     ReportData built = null;
-                    string grip = settings.GripStyle;
                     string html = await Task.Run(() =>
                     {
                         ReportData d;
-                        string path = Reports.Export(next, folder, grip, out d);
+                        string path = Reports.Export(next, folder, settings, out d);
                         built = d;
                         return path;
                     });
@@ -913,11 +1118,10 @@ namespace AimTrace
                 try
                 {
                     ReportData built = null;
-                    string grip = settings.GripStyle;
                     string html = await Task.Run(() =>
                     {
                         ReportData d;
-                        string outPath = Reports.Import(path, folder, grip, out d);
+                        string outPath = Reports.Import(path, folder, settings, out d);
                         built = d;
                         return outPath;
                     });

@@ -1,7 +1,7 @@
 # AimTrace · KovaaK’s & Aimlabs 练枪轨迹教练
 
 > 一款轻量、免费、零反作弊风险的 Windows FPS 练枪轨迹录制与 AI 复盘分析工具。  
-> 自动监听 **KovaaK’s** 与 **Aimlabs** 的前台原生鼠标输入（Windows Raw Input），退出训练即刻生成包含 **六维能力评分、轨迹教练复盘、手部紧张度检测、8 种鼠标握法图解分析、KovaaK’s / Aimlabs 推荐场景与 20 分钟定制课表** 的离线交互式 HTML 报告。
+> 自动监听 **KovaaK’s** 与 **Aimlabs** 的前台原生鼠标输入（Windows Raw Input），退出训练即刻生成包含 **六维能力评分、轨迹教练复盘、手部紧张度检测、8 种鼠标握法图解分析、动态灵敏度调试、KovaaK’s / Aimlabs 推荐场景与 20 分钟定制课表** 的离线交互式 HTML 报告。
 
 ![Desktop UI](docs/desktop-ui.png)
 
@@ -26,6 +26,9 @@
   - 基于 **微调高频抖动、点击瞬时压抖、急停僵硬反弹、下压粘滞卡顿、后半程紧绷累积** 5 项客观轨迹指标，输出 `0–100` 综合手部紧张指数与全程 10 段走势热力图，精准判断是否存在“死捏鼠标 / 手部过度绷紧”。
 - **8 种细分鼠标握法双视图配图 & 专属分析**
   - 内置 **标准趴握 / 混合趴抓握 / 前抓握 / 后抓握 / 内扣前抓握 / 倾腕抓握 / 纯指握 / 1-3-1 三指抓握** 8 套俯视接触热区 + 侧视指弓示意图，点击即可结合本轮真实轨迹给出握法适配诊断与专属放松要点。
+- **动态灵敏度调试与适配区间（v2.2 新增）**
+  - 支持**自动读取本地 KovaaK’s / Aimlabs 游戏灵敏度配置**（也支持随时手动填写/修改 DPI、灵敏度与游戏比例模板：`Valorant / CS2-Apex / OW2-COD / R6 / cm/360°`）。
+  - 结合过冲回拉率、微调微颤、路径直度与定位耗时动态给出小幅微调建议与 **±8% 个人舒适适配区间**，并自动记录跨轮次练习历史对比（仅供参考，每个人的适应灵敏度是一个区间）。
 - **KovaaK’s & Aimlabs 推荐项目 + 20 分钟定制课表**
   - 根据你的短板维度自动匹配对应平台热门场景（支持一键复制场景名），并生成 4 阶段 20 分钟练枪课表。
 - **交互式轨迹回放实验室**
@@ -44,11 +47,14 @@
 ### 8 种细分鼠标握法图解与专属轨迹分析
 ![Grip Analysis](docs/report-grip.png)
 
+### 动态灵敏度调试与跨轮次追踪
+![Sensitivity Tuner](docs/report-sensitivity.png)
+
 ---
 
 ## 🚀 快速使用（无需安装）
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 页面下载最新版的 `AimTrace.exe`（或 `AimTrace_v2.1_分享版.zip`）。
+1. 前往本仓库右侧 **[Releases](../../releases)** 页面下载最新版的 `AimTrace.exe`（或 `AimTrace_v2.2_分享版.zip`）。
 2. 双击运行 `AimTrace.exe`（基于 Windows 10/11 内置 `.NET Framework 4`，单文件约 200 KB，无需安装任何运行库）。
    > 若首次下载运行弹出 Windows SmartScreen 提示，点击 **「更多信息」→「仍要运行」** 即可。
 3. 点击 **「更改目录」** 选择报告保存文件夹，并选择你的鼠标握法。
@@ -79,6 +85,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 | --- | --- |
 | `Program.cs` | 入口点、单实例互斥、托盘启动与 `--analyze` 命令行模式 |
 | `Native.cs` | Windows Raw Input 监听、前台游戏进程检测、DWM 深色标题栏 |
+| `SensitivityConfig.cs` | KovaaK’s / Aimlabs 灵敏度自动读取、cm/360° 换算与跨轮次历史存储 |
 | `Storage.cs` | 设置持久化、CSV 录制/读写、HTML 报告导出 |
 | `TraceAnalysis.cs` | 轨迹切分、六维评分引擎、教练反馈、手部紧张度检测与场景推荐 |
 | `ModernControls.cs` | 深色电竞风自定义 WinForms 控件与矢量图标绘制 |

@@ -17,10 +17,13 @@ namespace AimTrace
 
         private readonly string configuration;
         private readonly string gripFile;
+        private readonly string sensFile;
+        private readonly string historyFile;
         public readonly string Spool;
         public readonly string SummaryFile;
         public string ReportFolder { get; private set; }
         public string GripStyle { get; private set; }
+        public SensitivityProfile Sensitivity { get; private set; }
 
         public MonitorSettings()
         {
@@ -30,6 +33,8 @@ namespace AimTrace
             Directory.CreateDirectory(appDir);
             configuration = Path.Combine(appDir, "report-folder.txt");
             gripFile = Path.Combine(appDir, "grip-style.txt");
+            sensFile = Path.Combine(appDir, "sens-config.json");
+            historyFile = Path.Combine(appDir, "sens-history.json");
             Spool = Path.Combine(appDir, "Pending");
             SummaryFile = Path.Combine(appDir, "latest-summary.json");
             Directory.CreateDirectory(Spool);
@@ -56,6 +61,81 @@ namespace AimTrace
                 }
                 catch { }
             }
+
+            Sensitivity = LoadSensitivityProfile();
+        }
+
+        private SensitivityProfile LoadSensitivityProfile()
+        {
+            try
+            {
+                if (File.Exists(sensFile))
+                {
+                    string json = File.ReadAllText(sensFile, Encoding.UTF8);
+                    var js = new JavaScriptSerializer();
+                    var p = js.Deserialize<SensitivityProfile>(json);
+                    if (p != null && p.dpi > 0)
+                    {
+                        // Refresh auto-detected fields passively
+                        var detected = SensitivityDetector.AutoDetect(null);
+                        p.kovaaksSens = detected.kovaaksSens;
+                        p.kovaaksScale = detected.kovaaksScale;
+                        p.aimlabsSens = detected.aimlabsSens;
+                        p.aimlabsScale = detected.aimlabsScale;
+                        p.aimlabsDpi = detected.aimlabsDpi;
+                        p.aimlabsCm360 = detected.aimlabsCm360;
+                        return p;
+                    }
+                }
+            }
+            catch { }
+
+            var auto = SensitivityDetector.AutoDetect(null);
+            SaveSensitivityProfile(auto);
+            return auto;
+        }
+
+        public void SaveSensitivityProfile(SensitivityProfile profile)
+        {
+            if (profile == null) return;
+            Sensitivity = profile;
+            try
+            {
+                var js = new JavaScriptSerializer();
+                string json = js.Serialize(profile);
+                TraceFiles.AtomicWrite(sensFile, path => File.WriteAllText(path, json, Encoding.UTF8));
+            }
+            catch { }
+        }
+
+        public List<SensHistoryEntry> LoadSensHistory()
+        {
+            try
+            {
+                if (!File.Exists(historyFile)) return new List<SensHistoryEntry>();
+                string json = File.ReadAllText(historyFile, Encoding.UTF8);
+                var js = new JavaScriptSerializer();
+                var list = js.Deserialize<List<SensHistoryEntry>>(json);
+                return list ?? new List<SensHistoryEntry>();
+            }
+            catch { return new List<SensHistoryEntry>(); }
+        }
+
+        public void AppendSensHistory(SensHistoryEntry entry)
+        {
+            if (entry == null) return;
+            try
+            {
+                var list = LoadSensHistory();
+                // Avoid duplicate exact timestamp+source entries
+                list.RemoveAll(x => x.recordedAt == entry.recordedAt && x.source == entry.source);
+                list.Add(entry);
+                if (list.Count > 15) list = list.GetRange(list.Count - 15, 15);
+                var js = new JavaScriptSerializer();
+                string json = js.Serialize(list);
+                TraceFiles.AtomicWrite(historyFile, path => File.WriteAllText(path, json, Encoding.UTF8));
+            }
+            catch { }
         }
 
         public void SelectGrip(string gripKey)
@@ -343,7 +423,7 @@ namespace AimTrace
 
     public static class Reports
     {
-        public static string Export(string pending, string folder, string defaultGrip, out ReportData reportData)
+        public static string Export(string pending, string folder, MonitorSettings settings, out ReportData reportData)
         {
             string baseName = Path.GetFileNameWithoutExtension(pending);
             string[] parts = baseName.Split('_');
@@ -366,12 +446,23 @@ namespace AimTrace
             string csvDest = Path.Combine(folder, baseName + ".csv");
             string htmlDest = Path.Combine(folder, baseName + ".html");
 
+            var sensProf = ResolveProfileForSource(settings, sourceLabel);
+            var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
+
             reportData = TraceAnalysis.Build(
                 TraceFiles.ReadCsv(pending),
                 sourceLabel,
                 recordedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 0,
-                defaultGrip);
+                settings != null ? settings.GripStyle : "relaxed_claw",
+                sensProf,
+                history);
+
+            if (settings != null && reportData.samples >= 25 && reportData.sensitivity != null)
+            {
+                settings.AppendSensHistory(CreateHistoryEntry(reportData));
+                reportData.sensitivity.history = settings.LoadSensHistory();
+            }
 
             TraceFiles.CopyCsv(pending, csvDest);
             TraceFiles.WriteHtml(htmlDest, reportData);
@@ -379,7 +470,7 @@ namespace AimTrace
             return htmlDest;
         }
 
-        public static string Import(string csv, string folder, string defaultGrip, out ReportData reportData)
+        public static string Import(string csv, string folder, MonitorSettings settings, out ReportData reportData)
         {
             Directory.CreateDirectory(folder);
             string rawName = Path.GetFileNameWithoutExtension(csv);
@@ -390,7 +481,6 @@ namespace AimTrace
             if (lower.Contains("kovaak")) sourceLabel = "KovaaK’s (导入)";
             else if (lower.Contains("aimlab")) sourceLabel = "Aimlabs (导入)";
 
-            // Try parse timestamp if filename follows AimTrace naming
             string[] parts = rawName.Split('_');
             if (parts.Length >= 2)
             {
@@ -402,9 +492,52 @@ namespace AimTrace
             string outName = TraceFiles.RecordingName(DateTime.Now, "Import_" + Sanitize(rawName));
             string htmlDest = Path.Combine(folder, outName + ".html");
 
-            reportData = TraceAnalysis.Build(TraceFiles.ReadCsv(csv), sourceLabel, recordedAt, 0, defaultGrip);
+            var sensProf = ResolveProfileForSource(settings, sourceLabel);
+            var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
+
+            reportData = TraceAnalysis.Build(
+                TraceFiles.ReadCsv(csv),
+                sourceLabel,
+                recordedAt,
+                0,
+                settings != null ? settings.GripStyle : "relaxed_claw",
+                sensProf,
+                history);
+
+            if (settings != null && reportData.samples >= 25 && reportData.sensitivity != null)
+            {
+                settings.AppendSensHistory(CreateHistoryEntry(reportData));
+                reportData.sensitivity.history = settings.LoadSensHistory();
+            }
+
             TraceFiles.WriteHtml(htmlDest, reportData);
             return htmlDest;
+        }
+
+        private static SensitivityProfile ResolveProfileForSource(MonitorSettings settings, string sourceLabel)
+        {
+            if (settings != null && settings.Sensitivity != null && settings.Sensitivity.sens > 0)
+                return settings.Sensitivity;
+            return SensitivityDetector.AutoDetect(sourceLabel);
+        }
+
+        private static SensHistoryEntry CreateHistoryEntry(ReportData r)
+        {
+            double revPct = r.usefulShots > 0 ? Math.Round(100.0 * r.reverseShots / r.usefulShots, 1) : 0.0;
+            return new SensHistoryEntry
+            {
+                recordedAt = r.recordedAt,
+                source = r.source,
+                dpi = r.sensitivity.dpi,
+                sens = r.sensitivity.sens,
+                scale = r.sensitivity.scale,
+                cm360 = r.sensitivity.currentCm360,
+                overallScore = r.overallScore,
+                straightnessPct = r.medianEfficiency.HasValue ? Math.Round(r.medianEfficiency.Value * 100.0, 1) : 0.0,
+                overshootPct = revPct,
+                tensionIndex = r.tension != null ? r.tension.index : 0,
+                medianDurMs = r.medianDurationMs.HasValue ? Math.Round(r.medianDurationMs.Value, 0) : 0.0
+            };
         }
 
         private static string Sanitize(string name)

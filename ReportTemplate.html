@@ -349,6 +349,73 @@
   }
   .grip-diag-box strong { color: var(--ink); display: block; margin-bottom: 3px; font-size: 13.5px; }
 
+  /* Sensitivity Tuner Module */
+  .sens-disclaimer {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; background: var(--amber-soft); border: 1px solid rgba(245,158,11,.38); color: var(--amber);
+  }
+  .sens-inputs-bar {
+    display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px; padding: 14px 16px; margin-bottom: 16px;
+  }
+  .sens-field { display: flex; flex-direction: column; gap: 5px; }
+  .sens-field label { font-size: 12px; color: var(--muted); font-weight: 650; }
+  .sens-field input[type="number"] {
+    width: 112px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: var(--ink); font: inherit; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .sens-field input[type="number"]:focus { outline: 2px solid var(--cyan); border-color: var(--cyan); }
+  .quick-pills { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .quick-pill {
+    font-size: 11.5px; padding: 4px 8px; border-radius: 6px; background: var(--card);
+    border: 1px solid var(--border); color: var(--muted); font-weight: 650;
+  }
+  .quick-pill:hover { border-color: var(--cyan); color: var(--ink); }
+  .quick-pill.auto { border-color: rgba(16,185,129,.45); color: var(--emerald); background: var(--emerald-soft); }
+
+  .sens-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 16px; margin-bottom: 16px; }
+  .sens-card {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 13px; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .sens-big-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sens-stat-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+  }
+  .sens-stat-box small { display: block; color: var(--muted); font-size: 11.8px; }
+  .sens-stat-box strong { display: block; font-size: 22px; font-weight: 850; font-variant-numeric: tabular-nums; margin-top: 2px; line-height: 1.2; }
+  .sens-stat-box span { display: block; font-size: 12px; color: var(--dim); margin-top: 2px; }
+
+  .range-band-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 11px; padding: 13px 15px;
+  }
+  .band-bar {
+    position: relative; height: 14px; border-radius: 999px; background: var(--border); margin: 16px 0 10px;
+  }
+  .band-sweet {
+    position: absolute; top: 0; bottom: 0; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(34,211,238,.55), rgba(16,185,129,.8), rgba(34,211,238,.55));
+    border: 1px solid rgba(16,185,129,.6);
+  }
+  .band-cur-pin {
+    position: absolute; top: -5px; width: 4px; height: 24px; border-radius: 2px;
+    background: #f59e0b; transform: translateX(-50%); box-shadow: 0 0 8px rgba(245,158,11,.7);
+  }
+  .band-rec-pin {
+    position: absolute; top: -3px; width: 10px; height: 20px; border-radius: 999px;
+    background: #10b981; border: 2px solid #fff; transform: translateX(-50%);
+  }
+  .band-ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sens-reasons { display: flex; flex-direction: column; gap: 7px; margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .sens-reasons li { line-height: 1.55; }
+
+  .hist-table-wrap { overflow-x: auto; background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .hist-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .hist-table th { text-align: left; color: var(--dim); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .hist-table td { padding: 7px 8px; border-bottom: 1px solid rgba(148,163,184,.08); white-space: nowrap; }
+  .hist-table tr.best-row { background: var(--emerald-soft); }
+  .hist-table tr:last-child td { border-bottom: none; }
+
   /* Speed & Trajectory Viewer */
   .controls-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .canvas { width: 100%; display: block; border-radius: 10px; }
@@ -381,7 +448,7 @@
   [hidden] { display: none !important; }
 
   @media (max-width: 920px) {
-    .hero-grid, .coach-cols, .drills-grid, .advice-grid, .tension-hero, .grip-analysis-panel, .relax-list { grid-template-columns: 1fr; }
+    .hero-grid, .coach-cols, .drills-grid, .advice-grid, .tension-hero, .grip-analysis-panel, .relax-list, .sens-grid { grid-template-columns: 1fr; }
     .scores-grid, .tension-signals { grid-template-columns: repeat(2, 1fr); }
     .grip-grid { grid-template-columns: repeat(2, 1fr); }
     .routine-grid { grid-template-columns: repeat(2, 1fr); }
@@ -555,6 +622,116 @@
 
     <div id="gripGrid" class="grip-grid"></div>
     <div id="gripAnalysisPanel" class="grip-analysis-panel"></div>
+  </section>
+
+  <!-- Feature 6: Dynamic Sensitivity Tuner -->
+  <section class="card section" id="sensSection">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">🎛️ 动态灵敏度调试与适配区间</h2>
+        <span class="section-sub">自动读取 KovaaK’s / Aimlabs 灵敏度或手动输入 DPI 与灵敏度，随练习轮次动态分析与微调</span>
+      </div>
+      <span class="sens-disclaimer">ⓘ 仅供参考 · 每个人的适应灵敏度是一个区间，而非唯一固定数值</span>
+    </div>
+
+    <div class="sens-inputs-bar">
+      <div class="sens-field">
+        <label for="sensScaleSel">游戏灵敏度比例</label>
+        <select id="sensScaleSel">
+          <option value="valorant">Valorant / 无畏契约</option>
+          <option value="cs2">CS2 / Apex / Quake</option>
+          <option value="ow2">Overwatch 2 / COD</option>
+          <option value="r6">Rainbow Six Siege</option>
+          <option value="cm360">直接输入 cm/360°</option>
+        </select>
+      </div>
+      <div class="sens-field">
+        <label for="dpiInput">鼠标 DPI（按驱动实值填写）</label>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input type="number" id="dpiInput" min="100" max="32000" step="50" value="800">
+          <div class="quick-pills" id="dpiPills">
+            <button type="button" class="quick-pill" data-dpi="400">400</button>
+            <button type="button" class="quick-pill" data-dpi="800">800</button>
+            <button type="button" class="quick-pill" data-dpi="1600">1600</button>
+            <button type="button" class="quick-pill" data-dpi="3200">3200</button>
+          </div>
+        </div>
+      </div>
+      <div class="sens-field">
+        <label for="sensInput" id="sensInputLabel">当前游戏灵敏度</label>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input type="number" id="sensInput" min="0.001" max="200" step="0.005" placeholder="例如 0.25">
+          <div class="quick-pills" id="autoSensPills"></div>
+        </div>
+      </div>
+      <div style="margin-left:auto;align-self:center">
+        <span id="sensSourceBadge" class="chip cyan" style="font-size:11.8px"></span>
+      </div>
+    </div>
+
+    <div class="sens-grid">
+      <div class="sens-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-weight:800;font-size:15px">当前参数 &amp; 动态微调建议</span>
+          <span id="sensDirChip" class="chip emerald" style="font-size:12px"></span>
+        </div>
+        <div class="sens-big-row">
+          <div class="sens-stat-box">
+            <small>当前灵敏度 / eDPI</small>
+            <strong id="curSensVal">--</strong>
+            <span id="curCmVal">等待输入灵敏度</span>
+          </div>
+          <div class="sens-stat-box" style="border-color:rgba(16,185,129,.4)">
+            <small>本轮建议微调目标</small>
+            <strong id="recSensVal" style="color:var(--emerald)">--</strong>
+            <span id="recCmVal">--</span>
+          </div>
+        </div>
+        <p id="sensSummaryText" style="font-size:13.2px;color:var(--ink);line-height:1.6"></p>
+      </div>
+
+      <div class="sens-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-weight:800;font-size:15px">你的个人舒适适配区间（±8% 弹性带）</span>
+          <span style="font-size:11.8px;color:var(--amber)">仅供参考 · 区间内皆可适应</span>
+        </div>
+        <div class="range-band-box">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px">
+            <span style="font-size:12.5px;color:var(--muted)">建议适配区间</span>
+            <strong id="rangeText" style="font-size:15px;color:var(--cyan);font-variant-numeric:tabular-nums">--</strong>
+          </div>
+          <div class="band-bar">
+            <div id="bandSweet" class="band-sweet" style="left:25%;width:50%"></div>
+            <div id="bandCurPin" class="band-cur-pin" style="left:50%" title="当前灵敏度"></div>
+            <div id="bandRecPin" class="band-rec-pin" style="left:50%" title="建议目标"></div>
+          </div>
+          <div class="band-ticks">
+            <span id="tickLeft">更慢 / 更稳</span>
+            <span><i class="dot" style="background:#f59e0b;width:7px;height:7px"></i>当前 &nbsp; <i class="dot" style="background:#10b981;width:7px;height:7px"></i>建议中心</span>
+            <span id="tickRight">更快 / 更灵</span>
+          </div>
+        </div>
+        <ul id="sensReasons" class="sens-reasons"></ul>
+      </div>
+    </div>
+
+    <div id="sensHistoryWrap" class="hist-table-wrap" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <span style="font-weight:750;font-size:13.8px">📈 跨轮次灵敏度微调追踪（最近练习对比 · 绿色高亮为最高综合分轮次）</span>
+        <span style="font-size:11.8px;color:var(--muted)">每次微调 ±5% 后同场景打 3~5 轮对比变化</span>
+      </div>
+      <table class="hist-table">
+        <thead>
+          <tr><th>时间</th><th>来源</th><th>DPI × 灵敏度</th><th>cm/360°</th><th>综合分</th><th>路径直度</th><th>过冲率</th><th>紧张度</th></tr>
+        </thead>
+        <tbody id="sensHistoryBody"></tbody>
+      </table>
+    </div>
+
+    <div class="goal-bar" style="font-size:13px;font-weight:600;border-color:rgba(245,158,11,.35);background:linear-gradient(90deg,var(--amber-soft),var(--cyan-soft))">
+      <span style="font-size:16px">🧭</span>
+      <span>科学调敏提醒（仅供参考）：每个人的大脑都能适应一个较宽的灵敏度区间（常见约 ±10%），切忌每打完一轮就大跨度改敏！每次微调控制在 5%~8% 以内，在同一场景连续打 3~5 轮，结合上方的直度、过冲率与手部紧张度对比，就能稳步锁定你的黄金舒适带。</span>
+    </div>
   </section>
 
   <!-- Feature 3: Recommended Training Scenarios & 20-Min Routine -->
@@ -1258,6 +1435,206 @@ function renderGripSection() {
   });
 }
 renderGripSection();
+
+// =========================================================================
+// Feature 6: Dynamic Sensitivity Tuner (Live Interactive + Auto-Detected)
+// =========================================================================
+const sensData = data.sensitivity || { dpi: 800, sens: 0, scale: 'valorant', suggestedDeltaPct: 0, reasons: [], history: [] };
+const YAW_MAP = { valorant: 0.07, cs2: 0.022, ow2: 0.0066, r6: 0.00572957795, cm360: 0 };
+
+function calcCm360(dpi, sens, scale) {
+  if (!(sens > 0)) return 0;
+  if (scale === 'cm360') return sens;
+  const yaw = YAW_MAP[scale] || 0.022;
+  if (!(dpi > 0)) return 0;
+  return (360 * 2.54) / (dpi * sens * yaw);
+}
+function fmtSensVal(v, scale) {
+  if (!(v > 0)) return '—';
+  if (scale === 'cm360') return v.toFixed(1) + ' cm';
+  if (v < 1) return v.toFixed(3);
+  return v.toFixed(2);
+}
+function sensStyleBand(cm) {
+  if (!(cm > 0)) return '待填写';
+  if (cm >= 48) return '低敏臂流';
+  if (cm >= 33) return '中低敏均衡';
+  if (cm >= 23) return '中高敏腕流';
+  return '高敏指腕';
+}
+
+const scaleSel = byId('sensScaleSel');
+const dpiInput = byId('dpiInput');
+const sensInput = byId('sensInput');
+
+// Initialize from report data (or saved localStorage if report had no sens)
+let initDpi = sensData.dpi || 800;
+let initSens = sensData.sens || 0;
+let initScale = sensData.scale || 'valorant';
+try {
+  const lsDpi = Number(localStorage.getItem('aimtrace_dpi'));
+  const lsSens = Number(localStorage.getItem('aimtrace_sens'));
+  const lsScale = localStorage.getItem('aimtrace_scale');
+  if (!(initSens > 0) && lsSens > 0) {
+    initSens = lsSens;
+    if (lsDpi >= 100) initDpi = lsDpi;
+    if (lsScale && YAW_MAP[lsScale] !== undefined) initScale = lsScale;
+  }
+} catch {}
+
+scaleSel.value = YAW_MAP[initScale] !== undefined ? initScale : 'valorant';
+dpiInput.value = String(initDpi);
+sensInput.value = initSens > 0 ? String(Number(initSens.toFixed(4))) : '';
+byId('sensSourceBadge').textContent = sensData.detectedFrom || '手动填写';
+
+// Add one-click auto-detected fill pills if KovaaK's / Aimlabs were detected
+const autoPills = byId('autoSensPills');
+if (sensData.kovaaksSens > 0) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'quick-pill auto';
+  btn.textContent = '填入 KovaaK’s (' + sensData.kovaaksSens + ')';
+  btn.addEventListener('click', () => {
+    scaleSel.value = sensData.kovaaksScale || 'valorant';
+    sensInput.value = String(sensData.kovaaksSens);
+    byId('sensSourceBadge').textContent = '自动读取 · KovaaK’s';
+    recalcSensitivity(false);
+  });
+  autoPills.append(btn);
+}
+if (sensData.aimlabsSens > 0) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'quick-pill auto';
+  btn.textContent = '填入 Aimlabs (' + Number(sensData.aimlabsSens).toFixed(3) + ')';
+  btn.addEventListener('click', () => {
+    scaleSel.value = sensData.aimlabsScale || 'valorant';
+    if (sensData.aimlabsDpi >= 100) dpiInput.value = String(sensData.aimlabsDpi);
+    sensInput.value = String(Number(sensData.aimlabsSens).toFixed(3));
+    byId('sensSourceBadge').textContent = '自动读取 · Aimlabs';
+    recalcSensitivity(false);
+  });
+  autoPills.append(btn);
+}
+
+byId('dpiPills').querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    dpiInput.value = btn.dataset.dpi;
+    recalcSensitivity(true);
+  });
+});
+
+function recalcSensitivity(isManual) {
+  const scale = scaleSel.value;
+  const dpi = Math.max(100, Math.min(32000, Number(dpiInput.value) || 800));
+  const sens = Number(sensInput.value) || 0;
+  byId('sensInputLabel').textContent = scale === 'cm360' ? '当前 cm/360° 数值' : '当前游戏灵敏度';
+
+  if (isManual) {
+    byId('sensSourceBadge').textContent = '手动自定义 · 实时计算';
+    try {
+      localStorage.setItem('aimtrace_dpi', String(dpi));
+      if (sens > 0) localStorage.setItem('aimtrace_sens', String(sens));
+      localStorage.setItem('aimtrace_scale', scale);
+    } catch {}
+  }
+
+  const deltaPct = sensData.suggestedDeltaPct || 0;
+  const dirChip = byId('sensDirChip');
+  dirChip.textContent = sensData.directionLabel || '保持当前区间';
+  dirChip.className = 'chip ' + (sensData.direction === 'lower' ? 'amber' : sensData.direction === 'higher' ? 'cyan' : 'emerald');
+  byId('sensSummaryText').textContent = sensData.summary || '';
+
+  const reasonsUl = byId('sensReasons');
+  reasonsUl.replaceChildren();
+  for (const rText of (sensData.reasons || [])) {
+    const li = document.createElement('li');
+    li.textContent = rText;
+    reasonsUl.append(li);
+  }
+
+  if (!(sens > 0)) {
+    byId('curSensVal').textContent = '待填写';
+    byId('curCmVal').textContent = '在上方输入你的 DPI 和游戏灵敏度即可实时计算';
+    byId('recSensVal').textContent = deltaPct === 0 ? '保持' : ((deltaPct > 0 ? '+' : '') + deltaPct + '%');
+    byId('recCmVal').textContent = '填完灵敏度后自动换算具体数值与适配区间';
+    byId('rangeText').textContent = '输入当前灵敏度后生成 ±8% 舒适适配区间';
+    return;
+  }
+
+  const curCm = calcCm360(dpi, sens, scale);
+  const edpi = scale === 'cm360' ? null : Math.round(dpi * sens);
+  byId('curSensVal').textContent = fmtSensVal(sens, scale) + (edpi ? '  (' + edpi + ' eDPI)' : '');
+  byId('curCmVal').textContent = curCm.toFixed(1) + ' cm/360° · ' + sensStyleBand(curCm);
+
+  const factor = 1 + deltaPct / 100;
+  let recSens, recCm, minSens, maxSens, minCm, maxCm;
+  if (scale === 'cm360') {
+    recCm = curCm / factor;
+    recSens = recCm;
+    minCm = recCm * 0.92;
+    maxCm = recCm * 1.08;
+    minSens = minCm;
+    maxSens = maxCm;
+  } else {
+    recSens = sens * factor;
+    recCm = calcCm360(dpi, recSens, scale);
+    minSens = recSens * 0.92;
+    maxSens = recSens * 1.08;
+    minCm = calcCm360(dpi, maxSens, scale);
+    maxCm = calcCm360(dpi, minSens, scale);
+  }
+
+  byId('recSensVal').textContent = fmtSensVal(recSens, scale) + (deltaPct !== 0 ? ' (' + (deltaPct > 0 ? '+' : '') + deltaPct + '%)' : ' (维持)');
+  byId('recCmVal').textContent = '约 ' + recCm.toFixed(1) + ' cm/360° · ' + sensStyleBand(recCm);
+  byId('rangeText').textContent = scale === 'cm360'
+    ? (minCm.toFixed(1) + ' ~ ' + maxCm.toFixed(1) + ' cm/360°')
+    : (fmtSensVal(minSens, scale) + ' ~ ' + fmtSensVal(maxSens, scale) + '（' + minCm.toFixed(1) + ' ~ ' + maxCm.toFixed(1) + ' cm/360°）');
+
+  // Position visual bar spanning [recSens * 0.80 .. recSens * 1.20]
+  const barLow = scale === 'cm360' ? recCm * 1.20 : recSens * 0.80;
+  const barHigh = scale === 'cm360' ? recCm * 0.80 : recSens * 1.20;
+  const posOf = val => Math.max(4, Math.min(96, ((val - barLow) / (barHigh - barLow)) * 100));
+  const leftSweet = Math.min(posOf(minSens), posOf(maxSens));
+  const rightSweet = Math.max(posOf(minSens), posOf(maxSens));
+  byId('bandSweet').style.left = leftSweet + '%';
+  byId('bandSweet').style.width = Math.max(8, rightSweet - leftSweet) + '%';
+  byId('bandRecPin').style.left = posOf(recSens) + '%';
+  byId('bandCurPin').style.left = posOf(sens) + '%';
+  byId('tickLeft').textContent = '稳控下限 ' + fmtSensVal(scale === 'cm360' ? maxCm : minSens, scale);
+  byId('tickRight').textContent = '灵活上限 ' + fmtSensVal(scale === 'cm360' ? minCm : maxSens, scale);
+}
+
+scaleSel.addEventListener('change', () => recalcSensitivity(true));
+dpiInput.addEventListener('input', () => recalcSensitivity(true));
+sensInput.addEventListener('input', () => recalcSensitivity(true));
+recalcSensitivity(false);
+
+// Render Multi-Session Sensitivity History Table
+const hist = sensData.history || [];
+if (hist.length > 0) {
+  byId('sensHistoryWrap').hidden = false;
+  const tbody = byId('sensHistoryBody');
+  const maxScore = hist.reduce((b, h) => Math.max(b, h.overallScore || 0), 0);
+  const recent = hist.slice().reverse().slice(0, 8);
+  for (const h of recent) {
+    const tr = document.createElement('tr');
+    if (h.overallScore === maxScore && maxScore > 0) tr.className = 'best-row';
+    const sensTxt = h.sens > 0 ? (h.dpi + ' × ' + (h.sens < 1 ? Number(h.sens).toFixed(3) : Number(h.sens).toFixed(2))) : '未填写';
+    const cmTxt = h.cm360 > 0 ? Number(h.cm360).toFixed(1) + ' cm' : '—';
+    tr.innerHTML = `<td></td><td></td><td></td><td></td><td><strong></strong></td><td></td><td></td><td></td>`;
+    const tds = tr.querySelectorAll('td');
+    tds[0].textContent = (h.recordedAt || '').slice(5, 16);
+    tds[1].textContent = h.source || '';
+    tds[2].textContent = sensTxt;
+    tds[3].textContent = cmTxt;
+    tds[4].querySelector('strong').textContent = h.overallScore + ' 分';
+    tds[5].textContent = Number(h.straightnessPct || 0).toFixed(1) + '%';
+    tds[6].textContent = Number(h.overshootPct || 0).toFixed(1) + '%';
+    tds[7].textContent = (h.tensionIndex || 0) + ' 紧张度';
+    tbody.append(tr);
+  }
+}
 
 // Render Recommended Drills
 let activePlatform = 'all';

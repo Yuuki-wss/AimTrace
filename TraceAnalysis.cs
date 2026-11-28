@@ -44,6 +44,35 @@ namespace AimTrace
         public List<DrillRecommendation> recommendedDrills { get; set; }
         public List<RoutineStep> routinePlan { get; set; }
         public TensionAnalysis tension { get; set; }
+        public SensitivityAnalysis sensitivity { get; set; }
+    }
+
+    public sealed class SensitivityAnalysis
+    {
+        public int dpi { get; set; }
+        public double sens { get; set; }
+        public string scale { get; set; }
+        public string detectedFrom { get; set; }
+        public double kovaaksSens { get; set; }
+        public string kovaaksScale { get; set; }
+        public double aimlabsSens { get; set; }
+        public string aimlabsScale { get; set; }
+        public int aimlabsDpi { get; set; }
+        public double currentCm360 { get; set; }
+        public double currentEdpi { get; set; }
+        public string bandLabel { get; set; }
+        public string direction { get; set; }        // "lower", "keep", "higher"
+        public string directionLabel { get; set; }
+        public int suggestedDeltaPct { get; set; }   // e.g. -6, 0, +5
+        public double recommendedSens { get; set; }
+        public double recommendedCm360 { get; set; }
+        public double rangeMinSens { get; set; }
+        public double rangeMaxSens { get; set; }
+        public double rangeMinCm360 { get; set; }
+        public double rangeMaxCm360 { get; set; }
+        public string summary { get; set; }
+        public List<string> reasons { get; set; }
+        public List<SensHistoryEntry> history { get; set; }
     }
 
     public sealed class TensionAnalysis
@@ -170,7 +199,14 @@ namespace AimTrace
         private const int MaximumClickPlots = 500;
         private const long IntervalMs = 20;
 
-        public static ReportData Build(IEnumerable<Sample> samples, string source, string recordedAt, long durationUsOverride, string defaultGrip)
+        public static ReportData Build(
+            IEnumerable<Sample> samples,
+            string source,
+            string recordedAt,
+            long durationUsOverride,
+            string defaultGrip,
+            SensitivityProfile sensProfile,
+            List<SensHistoryEntry> sensHistory)
         {
             var sampleList = samples != null ? samples.ToList() : new List<Sample>();
             int totalSamples = sampleList.Count;
@@ -387,9 +423,10 @@ namespace AimTrace
                 shots = plotShots
             };
 
-            // Build Scores, Coach Feedback, Recommended Scenarios, and Hand Tension Diagnostics
+            // Build Scores, Coach Feedback, Recommended Scenarios, Hand Tension, and Dynamic Sensitivity Tuner
             BuildCoachingEngine(report, allClicks, rhythmCv, activeIntervals.Count);
             report.tension = AnalyzeHandTension(sampleList, report, allClicks, maxTimeUs);
+            report.sensitivity = AnalyzeSensitivity(report, sensProfile, sensHistory);
 
             return report;
         }
@@ -1583,6 +1620,172 @@ namespace AimTrace
                 res.relaxationTips.Add("【每 3 轮 15 秒松腕仪式】即使当前松弛度很好，也建议每打完 3 轮松开鼠标甩甩手腕、放松肩膀，防止隐性疲劳在不知不觉中积累成死捏习惯。");
 
             return res;
+        }
+
+        private static SensitivityAnalysis AnalyzeSensitivity(ReportData r, SensitivityProfile prof, List<SensHistoryEntry> history)
+        {
+            var p = prof ?? SensitivityDetector.AutoDetect(r.source);
+            int dpi = p.dpi >= 100 ? p.dpi : 800;
+            string scale = SensitivityDetector.NormalizeScale(p.scale);
+            double sens = p.sens > 0 ? p.sens : 0.0;
+            double cm360 = sens > 0 ? SensitivityDetector.ComputeCm360(dpi, sens, scale) : 0.0;
+            double edpi = (sens > 0 && scale != "cm360") ? Math.Round(dpi * sens, 1) : 0.0;
+
+            var sa = new SensitivityAnalysis
+            {
+                dpi = dpi,
+                sens = Math.Round(sens, 4),
+                scale = scale,
+                detectedFrom = p.detectedFrom ?? "手动设置",
+                kovaaksSens = Math.Round(p.kovaaksSens, 4),
+                kovaaksScale = p.kovaaksScale ?? "valorant",
+                aimlabsSens = Math.Round(p.aimlabsSens, 4),
+                aimlabsScale = p.aimlabsScale ?? "valorant",
+                aimlabsDpi = p.aimlabsDpi,
+                currentCm360 = cm360,
+                currentEdpi = edpi,
+                reasons = new List<string>(),
+                history = history ?? new List<SensHistoryEntry>()
+            };
+
+            if (cm360 <= 0) sa.bandLabel = "待填写 DPI 与灵敏度";
+            else if (cm360 >= 48.0) sa.bandLabel = "低敏臂流 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
+            else if (cm360 >= 33.0) sa.bandLabel = "中低敏均衡 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
+            else if (cm360 >= 23.0) sa.bandLabel = "中高敏腕流 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
+            else sa.bandLabel = "高敏指腕 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
+
+            // Compute dynamic sensitivity nudge from real trajectory kinematics
+            double revRate = r.usefulShots > 0 ? (double)r.reverseShots / r.usefulShots : 0.0;
+            double medEff = r.medianEfficiency.HasValue ? r.medianEfficiency.Value : 0.88;
+            double medDur = r.medianDurationMs.HasValue ? r.medianDurationMs.Value : 380.0;
+            double jitterRate = r.tension != null ? r.tension.microJitterRate : 0.08;
+            double twitchRate = r.tension != null ? r.tension.clickTwitchRate : 0.10;
+            int tensionIdx = r.tension != null ? r.tension.index : 30;
+
+            double delta = 0.0;
+
+            if (r.samples < 25)
+            {
+                sa.direction = "keep";
+                sa.directionLabel = "待采集训练轨迹";
+                sa.summary = "完成一轮练枪后，系统将结合你的过冲率、微调微颤与拉枪耗时动态给出微调区间建议。";
+                sa.reasons.Add("先完成一轮 60 秒静态点射或跟枪训练，即可生成个性化灵敏度分析。");
+            }
+            else
+            {
+                // 1. Overshoot & rebound pushes sens DOWN
+                if (revRate >= 0.24)
+                {
+                    delta -= 7.5;
+                    sa.reasons.Add("过冲回拉比例较高（" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），拉枪经常甩过目标再回拽，说明当前灵敏度可能略偏快，小幅降低灵敏度有助于把刹车刹稳。");
+                }
+                else if (revRate >= 0.16)
+                {
+                    delta -= 4.0;
+                    sa.reasons.Add("存在一定过冲回拉（" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），可尝试小幅调低灵敏度 3%~6% 观察急停是否更干脆。");
+                }
+
+                // 2. Micro-jitter / twitchiness pushes sens DOWN
+                if (jitterRate >= 0.16 || (twitchRate >= 0.30 && tensionIdx >= 48))
+                {
+                    delta -= 4.0;
+                    sa.reasons.Add("慢速微调微颤或点按瞬时偏移偏明显，当前灵敏度在精细锁点时容错率略低，适度放慢（拉长 cm/360°）能明显提高准星稳定感。");
+                }
+
+                // 3. Curved path + overshoot pushes sens DOWN
+                if (medEff < 0.84 && revRate >= 0.14)
+                {
+                    delta -= 3.0;
+                    sa.reasons.Add("路径直度偏低（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）且伴随回拉，说明高速拉动时对准星控制力略吃力。");
+                }
+
+                // 4. Ultra-controlled & low overshoot but sluggish tempo pushes sens UP slightly
+                if (medDur >= 455.0 && revRate <= 0.14 && medEff >= 0.87 && jitterRate < 0.14)
+                {
+                    double boost = (cm360 >= 46.0 || cm360 == 0.0) ? 6.5 : 4.5;
+                    delta += boost;
+                    sa.reasons.Add("你的弹道极直（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）且过冲很少，但单次定位耗时偏长（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），说明控枪余量充足，可以尝试小幅调高灵敏度以提升大角度拉枪与转火速度。");
+                }
+                else if (medDur >= 510.0 && revRate <= 0.18 && jitterRate < 0.12)
+                {
+                    delta += 3.5;
+                    sa.reasons.Add("单次拉枪耗时偏慢（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），如果实战中觉得转身或大范围拉枪偏沉，可在适配区间上限尝试微调提速。");
+                }
+
+                // Soft guardrails for extreme cm/360
+                if (cm360 > 0 && cm360 < 18.0 && delta >= 0)
+                {
+                    delta -= 5.0;
+                    sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极高灵敏度区间，小幅降敏通常能显著提升长距离稳定度。");
+                }
+                else if (cm360 > 68.0 && delta <= 0)
+                {
+                    delta += 4.0;
+                    sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极低臂流灵敏度，如遇到多角度切靶或近身跟枪吃力，可适度加快。");
+                }
+
+                // Multi-session cross-check if history has >= 2 distinct sensitivities
+                if (sa.history.Count >= 2)
+                {
+                    var bestHist = sa.history.Where(h => h.cm360 > 0).OrderByDescending(h => h.overallScore).FirstOrDefault();
+                    if (bestHist != null && cm360 > 0 && Math.Abs(bestHist.cm360 - cm360) >= 2.0 && bestHist.overallScore > r.overallScore + 2)
+                    {
+                        sa.reasons.Add("结合你的历史记录，此前在 " + bestHist.cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 附近曾打出更高综合分（" + bestHist.overallScore + " 分），可作为回测参考基准。");
+                    }
+                }
+
+                int deltaInt = (int)Math.Round(Clamp(delta, -10.0, 10.0));
+                if (Math.Abs(deltaInt) <= 2) deltaInt = 0;
+                sa.suggestedDeltaPct = deltaInt;
+
+                if (deltaInt < 0)
+                {
+                    sa.direction = "lower";
+                    sa.directionLabel = "建议小幅调低 " + Math.Abs(deltaInt) + "%（提升控枪稳定）";
+                    sa.summary = "基于本轮轨迹中的过冲/微颤特征，建议尝试把灵敏度小幅下调约 " + Math.Abs(deltaInt) + "%，并在同一场景连续打 3~5 轮对比直度与回拉变化。";
+                }
+                else if (deltaInt > 0)
+                {
+                    sa.direction = "higher";
+                    sa.directionLabel = "可尝试小幅调高 +" + deltaInt + "%（释放定位速度）";
+                    sa.summary = "你的控枪精度与稳度余量非常充足，但定位节奏偏保守；可尝试把灵敏度小幅上调约 " + deltaInt + "%，在保持直度的同时加快转身与拉枪效率。";
+                }
+                else
+                {
+                    sa.direction = "keep";
+                    sa.directionLabel = "当前灵敏度非常契合（保持即可）";
+                    sa.summary = "你当前的灵敏度在精度、急停与节奏之间已经达到很好的平衡！无需频繁大改灵敏度，在下方 ±8% 适配区间内随当日手感微调即可。";
+                }
+
+                if (sa.reasons.Count == 0)
+                    sa.reasons.Add("本轮路径直度（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）、过冲控制与手部松弛度都落在健康平衡带，说明当前灵敏度与你的发力习惯契合度很高。");
+            }
+
+            if (sens > 0)
+            {
+                double factor = 1.0 + sa.suggestedDeltaPct / 100.0;
+                if (scale == "cm360")
+                {
+                    // Higher sens = shorter cm/360
+                    sa.recommendedCm360 = Math.Round(cm360 / factor, 1);
+                    sa.recommendedSens = sa.recommendedCm360;
+                    sa.rangeMinCm360 = Math.Round(sa.recommendedCm360 * 0.92, 1);
+                    sa.rangeMaxCm360 = Math.Round(sa.recommendedCm360 * 1.08, 1);
+                    sa.rangeMinSens = sa.rangeMinCm360;
+                    sa.rangeMaxSens = sa.rangeMaxCm360;
+                }
+                else
+                {
+                    sa.recommendedSens = Math.Round(sens * factor, 3);
+                    sa.recommendedCm360 = SensitivityDetector.ComputeCm360(dpi, sa.recommendedSens, scale);
+                    sa.rangeMinSens = Math.Round(sa.recommendedSens * 0.92, 3);
+                    sa.rangeMaxSens = Math.Round(sa.recommendedSens * 1.08, 3);
+                    sa.rangeMinCm360 = SensitivityDetector.ComputeCm360(dpi, sa.rangeMaxSens, scale);
+                    sa.rangeMaxCm360 = SensitivityDetector.ComputeCm360(dpi, sa.rangeMinSens, scale);
+                }
+            }
+
+            return sa;
         }
 
         private static string GradeOf(int score)

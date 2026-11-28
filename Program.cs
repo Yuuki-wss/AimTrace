@@ -21,7 +21,7 @@ namespace AimTrace
                     string outDir = args.Length >= 3 ? Path.GetFullPath(args[2]) : Path.GetDirectoryName(csv);
                     ReportData data;
                     var tmpSettings = new MonitorSettings();
-                    string html = Reports.Import(csv, outDir, tmpSettings.GripStyle, out data);
+                    string html = Reports.Import(csv, outDir, tmpSettings, out data);
                     Console.WriteLine("OK|" + html + "|" + data.overallScore + "|" + data.overallGrade + "|" + data.styleLabel);
                     return 0;
                 }
