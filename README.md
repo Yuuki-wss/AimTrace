@@ -95,6 +95,14 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ---
 
+## 💖 支持作者
+
+如果 AimTrace 对你的练枪复盘有帮助，欢迎点个 **Star**，也可以在爱发电支持后续开发与维护：
+
+- **爱发电主页**：[爱发电 · 连接创作者与粉丝的会员制平台](https://afdian.com/a/wsdeqa1)（`https://afdian.com/a/wsdeqa1`）
+
+---
+
 ## 📄 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源，欢迎 Star、Fork 或提交 Issue / PR 一起完善！
