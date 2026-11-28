@@ -536,7 +536,7 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.2 · 含六维评分、握法图解、手部紧张度检测与动态灵敏度调试",
+                Text = "AimTrace v2.3 · 新版防通胀评分、分项目多轮/跨次对比、握法与灵敏度调试",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,

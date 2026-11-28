@@ -83,6 +83,7 @@ $args = @(
     "/reference:System.Web.Extensions.dll",
     (Join-Path $dir "Native.cs"),
     (Join-Path $dir "SensitivityConfig.cs"),
+    (Join-Path $dir "RoundComparison.cs"),
     (Join-Path $dir "Storage.cs"),
     (Join-Path $dir "TraceAnalysis.cs"),
     (Join-Path $dir "ModernControls.cs"),

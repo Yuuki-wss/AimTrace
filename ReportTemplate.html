@@ -349,6 +349,55 @@
   }
   .grip-diag-box strong { color: var(--ink); display: block; margin-bottom: 3px; font-size: 13.5px; }
 
+  /* Per-Project Round Comparison Module */
+  .proj-stack { display: flex; flex-direction: column; gap: 16px; }
+  .proj-card {
+    background: var(--card-2); border: 1px solid var(--border-strong); border-radius: 14px;
+    padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .proj-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .proj-title { font-size: 16.5px; font-weight: 850; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .proj-headline {
+    background: linear-gradient(90deg, var(--emerald-soft), var(--cyan-soft));
+    border: 1px solid rgba(16,185,129,.35); border-radius: 10px; padding: 11px 14px;
+    font-size: 13.8px; font-weight: 700; color: var(--ink); line-height: 1.55;
+  }
+  .rounds-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+  .round-pill-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .round-pill-card.best { border-color: rgba(16,185,129,.65); background: linear-gradient(180deg, var(--emerald-soft), var(--card) 70%); }
+  .round-pill-card.worst { border-color: rgba(245,158,11,.55); background: linear-gradient(180deg, var(--amber-soft), var(--card) 70%); }
+  .round-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .round-score { font-size: 21px; font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .round-sub { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .proj-analysis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .proj-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    font-size: 13px; color: var(--muted); line-height: 1.58;
+  }
+  .proj-box strong { display: block; color: var(--ink); font-size: 13.5px; margin-bottom: 4px; }
+  .keep-habits { display: flex; flex-direction: column; gap: 7px; }
+  .keep-habit-item {
+    background: var(--emerald-soft); border: 1px solid rgba(16,185,129,.35); border-radius: 9px;
+    padding: 9px 12px; font-size: 12.8px; color: var(--ink); line-height: 1.55;
+  }
+
+  /* Drill TTK & 800 DPI Sens Range Box */
+  .drill-sens-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px;
+    display: flex; flex-direction: column; gap: 5px; font-size: 12.2px;
+  }
+  .drill-sens-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .sens-game-tag {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px;
+    font-size: 11.8px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .sens-game-tag.val { background: rgba(244,63,94,.13); color: var(--coral); border: 1px solid rgba(244,63,94,.3); }
+  .sens-game-tag.apex { background: rgba(245,158,11,.13); color: var(--amber); border: 1px solid rgba(245,158,11,.3); }
+  .sens-game-tag.ttk { background: var(--indigo-soft); color: var(--indigo); border: 1px solid rgba(129,140,248,.35); }
+
   /* Sensitivity Tuner Module */
   .sens-disclaimer {
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
@@ -448,7 +497,7 @@
   [hidden] { display: none !important; }
 
   @media (max-width: 920px) {
-    .hero-grid, .coach-cols, .drills-grid, .advice-grid, .tension-hero, .grip-analysis-panel, .relax-list, .sens-grid { grid-template-columns: 1fr; }
+    .hero-grid, .coach-cols, .drills-grid, .advice-grid, .tension-hero, .grip-analysis-panel, .relax-list, .sens-grid, .proj-analysis-grid { grid-template-columns: 1fr; }
     .scores-grid, .tension-signals { grid-template-columns: repeat(2, 1fr); }
     .grip-grid { grid-template-columns: repeat(2, 1fr); }
     .routine-grid { grid-template-columns: repeat(2, 1fr); }
@@ -525,6 +574,19 @@
       <span class="section-sub">基于原生鼠标轨迹拆解的 6 项核心瞄准基本功得分</span>
     </div>
     <div id="scoreGrid" class="scores-grid"></div>
+  </section>
+
+  <!-- Feature 1.5: Per-Project Round Comparison & Aborted-Run Filter -->
+  <section class="card section" id="comparisonSection">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">📈 分项目多轮统计 &amp; 跨次成绩对比</h2>
+        <span class="section-sub">自动剔除中途重开（不足 22 秒）的无效片段；同项目打多轮对比最高 vs 最低分，单轮则自动拉取上次同项目对比进步幅度与习惯变化</span>
+      </div>
+      <span id="abortedFilterChip" class="chip cyan"></span>
+    </div>
+    <p id="abortedNoteText" style="font-size:12.8px;color:var(--muted);margin-bottom:14px"></p>
+    <div id="projectCompareStack" class="proj-stack"></div>
   </section>
 
   <!-- Feature 2: AI Coach (Trajectory Recognition -> Encouragement FIRST -> Problem Analysis -> Training Advice) -->
@@ -785,7 +847,7 @@
     <div id="shotControls">
       <div class="controls-bar" id="shotFilters">
         <button type="button" data-filter="all" class="active">全部点击</button>
-        <button type="button" data-filter="bad">仅看明显过冲</button>
+        <button type="button" data-filter="bad">明显过冲 / 重度甩飞</button>
         <button type="button" data-filter="warn">弧线 / 末段急点</button>
         <button type="button" data-filter="good">利落直击</button>
       </div>
@@ -830,7 +892,8 @@
   <details class="notes">
     <summary>指标算法与训练对照说明</summary>
     <p>轨迹数据来自 Windows 原生鼠标输入（Raw Input），单位为鼠标计数（counts），横纵等比例绘制。建议固定鼠标 DPI、灵敏度与同一训练场景进行跨轮次对比。</p>
-    <p>路径直度 = 净位移 ÷ 路径总长；过冲回拉量 = 沿起点到终点方向超过终点的最远投影距离；末段急点统计点击前 50 毫秒内移动占比 ≥ 20% 的长距离定位；跟枪平滑度基于 20ms 时间窗内连续移动段的速度变异系数与加速度尖峰评估。</p>
+    <p>路径直度 = 净位移 ÷ 路径总长；<strong>过冲分层判定</strong>：人类正常瞄准很难做到 100% 绝对两点一线，因此回拉量 &lt; 22 计数或 &lt; 14% 靶距仅标记为「正常二次定位」（不计入扣分），只有 ≥ 22 计数且 ≥ 14% 靶距才判定为「明显过冲」，≥ 45 计数且 ≥ 26% 靶距判定为「重度甩飞」。</p>
+    <p><strong>防通胀进阶评分曲线</strong>：v2.3 采用更贴近实战段位的严谨评分标准（一般扎实玩家落在 60~76 分区间，85+ 属于精英/大师级，92+ 属于职业天花板），让每一次练习从 65 → 72 → 80 的涨分都更具成就感。</p>
     <p>原生鼠标输入不读取游戏内存（100% 安全防封，无任何反作弊风险），因此不包含游戏内靶心坐标或命中率。评分与建议聚焦于纯手部动作力学与控枪质感。</p>
   </details>
 </main>
@@ -847,15 +910,15 @@ const elapsed = ms => (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + ' 秒';
 const zeros = [0, 0, 0, 0];
 
 function scoreColor(score) {
-  if (score >= 86) return 'var(--emerald)';
-  if (score >= 76) return 'var(--cyan)';
-  if (score >= 65) return 'var(--amber)';
+  if (score >= 84) return 'var(--emerald)';
+  if (score >= 73) return 'var(--cyan)';
+  if (score >= 60) return 'var(--amber)';
   return 'var(--coral)';
 }
 function scoreBg(score) {
-  if (score >= 86) return 'var(--emerald-soft)';
-  if (score >= 76) return 'var(--cyan-soft)';
-  if (score >= 65) return 'var(--amber-soft)';
+  if (score >= 84) return 'var(--emerald-soft)';
+  if (score >= 73) return 'var(--cyan-soft)';
+  if (score >= 60) return 'var(--amber-soft)';
   return 'var(--coral-soft)';
 }
 
@@ -931,6 +994,107 @@ for (const item of (data.scoreItems || [])) {
   card.querySelector('.score-metric-row b').textContent = item.metricValue;
   card.querySelector('.score-desc').textContent = item.summary;
   scoreGrid.append(card);
+}
+
+// Render Per-Project Round Comparison & Cross-Session Progress
+const comp = data.comparison || { totalValidRounds: 0, abortedRoundsRemoved: 0, abortedNote: '', projects: [] };
+byId('abortedFilterChip').textContent = comp.abortedRoundsRemoved > 0
+  ? ('已过滤 ' + comp.abortedRoundsRemoved + ' 组中途重开片段 · 保留 ' + comp.totalValidRounds + ' 轮有效')
+  : ('共识别 ' + comp.totalValidRounds + ' 轮完整有效练习');
+byId('abortedNoteText').textContent = comp.abortedNote || '';
+
+const compStack = byId('projectCompareStack');
+if (!comp.projects || !comp.projects.length) {
+  const empty = document.createElement('div');
+  empty.className = 'proj-box';
+  empty.textContent = '本轮未检测到超过 22 秒的完整训练片段。进入 KovaaK’s 或 Aimlabs 完成至少 1 轮完整场景即可自动开启分项目统计与跨次对比！';
+  compStack.append(empty);
+} else {
+  for (const p of comp.projects) {
+    const card = document.createElement('article');
+    card.className = 'proj-card';
+
+    const badgeClass = p.compareType === 'intra' ? 'emerald' : (p.compareType === 'inter' ? (p.diffPct >= 0 ? 'emerald' : 'amber') : 'cyan');
+    const badgeText = p.compareType === 'intra'
+      ? ('最高比最低高 +' + Number(p.diffPct || 0).toFixed(1) + '%')
+      : (p.compareType === 'inter'
+          ? ('较上次 ' + (p.diffPct >= 0 ? '+' : '') + Number(p.diffPct || 0).toFixed(1) + '%')
+          : '首次基准建档');
+
+    const head = document.createElement('div');
+    head.className = 'proj-head';
+    head.innerHTML = `<div class="proj-title"><span></span><span class="chip cyan" style="padding:2px 9px;font-size:11.5px"></span></div><span class="chip ${badgeClass}" style="font-size:12.5px"></span>`;
+    head.querySelector('.proj-title span').textContent = p.projectName;
+    head.querySelector('.chip.cyan').textContent = p.roundCount + ' 轮有效 · ' + p.scoreUnit;
+    head.querySelectorAll('.chip')[1].textContent = badgeText;
+    card.append(head);
+
+    const hl = document.createElement('div');
+    hl.className = 'proj-headline';
+    hl.textContent = p.headline;
+    card.append(hl);
+
+    // Round cards strip (or Previous vs Current for single-round cross-session compare)
+    const strip = document.createElement('div');
+    strip.className = 'rounds-strip';
+    if (p.compareType === 'inter' && p.previousBaseline) {
+      const prev = p.previousBaseline;
+      const cur = p.rounds[0];
+      const pair = [
+        { tag: '上次记录 · ' + (prev.recordedAt || ''), r: prev, cls: '' },
+        { tag: '本次练习 · 第 1 轮', r: cur, cls: cur.primaryScore >= prev.primaryScore ? 'best' : 'worst' }
+      ];
+      for (const item of pair) {
+        const rc = document.createElement('div');
+        rc.className = 'round-pill-card ' + item.cls;
+        rc.innerHTML = `<div class="round-top"><span></span><span></span></div><div class="round-score" style="color:${scoreColor(item.r.aimScore)}"></div><div class="round-sub"></div><div class="round-sub"></div>`;
+        rc.querySelectorAll('.round-top span')[0].textContent = item.tag;
+        rc.querySelectorAll('.round-top span')[1].textContent = Math.round(item.r.durationSec) + 's';
+        rc.querySelector('.round-score').textContent = item.r.primaryScore + (p.scoreUnit === '轨迹评分' ? ' 分' : '');
+        rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + item.r.straightnessPct + '% · 明显过冲 ' + item.r.sigOvershootPct + '%';
+        rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + item.r.tensionIndex + ' · 耗时 ' + Math.round(item.r.medianDurMs) + 'ms';
+        strip.append(rc);
+      }
+    } else {
+      for (const r of (p.rounds || [])) {
+        const isBest = p.roundCount >= 2 && r.primaryScore === p.bestScore;
+        const isWorst = p.roundCount >= 2 && r.primaryScore === p.worstScore && p.bestScore !== p.worstScore;
+        const rc = document.createElement('div');
+        rc.className = 'round-pill-card' + (isBest ? ' best' : isWorst ? ' worst' : '');
+        rc.innerHTML = `<div class="round-top"><span></span><span></span></div><div class="round-score" style="color:${scoreColor(r.aimScore)}"></div><div class="round-sub"></div><div class="round-sub"></div>`;
+        rc.querySelectorAll('.round-top span')[0].textContent = r.label + (isBest ? ' ★最高' : isWorst ? ' 最低' : '');
+        rc.querySelectorAll('.round-top span')[1].textContent = Math.round(r.durationSec) + 's';
+        rc.querySelector('.round-score').textContent = r.primaryScore + (p.scoreUnit === '轨迹评分' ? ' 分' : '');
+        rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + r.straightnessPct + '% · 过冲 ' + r.sigOvershootPct + '%';
+        rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + r.tensionIndex + ' · 耗时 ' + Math.round(r.medianDurMs) + 'ms';
+        strip.append(rc);
+      }
+    }
+    card.append(strip);
+
+    // Trajectory & Habit comparison grid
+    const ag = document.createElement('div');
+    ag.className = 'proj-analysis-grid';
+    ag.innerHTML = `<div class="proj-box"><strong>🎯 轨迹与数据差异分析</strong><span></span></div><div class="proj-box"><strong>💆 手部紧张度与发力习惯对比</strong><span></span></div>`;
+    ag.querySelectorAll('.proj-box span')[0].textContent = p.trajectoryAnalysis || '';
+    ag.querySelectorAll('.proj-box span')[1].textContent = p.habitComparison || '';
+    card.append(ag);
+
+    // Good habits to keep
+    if (p.keepHabits && p.keepHabits.length) {
+      const kh = document.createElement('div');
+      kh.className = 'keep-habits';
+      for (const tip of p.keepHabits) {
+        const d = document.createElement('div');
+        d.className = 'keep-habit-item';
+        d.textContent = tip;
+        kh.append(d);
+      }
+      card.append(kh);
+    }
+
+    compStack.append(card);
+  }
 }
 
 // Render Coach Section
@@ -1695,6 +1859,24 @@ function renderDrills() {
       row.querySelector('.copy-btn').addEventListener('click', e => copyText(primaryName, e.currentTarget));
       card.append(row);
     }
+
+    const sensBox = document.createElement('div');
+    sensBox.className = 'drill-sens-box';
+    sensBox.innerHTML = `
+      <div style="color:var(--muted);font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px">
+        <span>该项目适配灵敏度参考（以 800 DPI 为基准）</span>
+        <span style="color:var(--dim)">${d.cm360Range || ''} · 仅供参考</span>
+      </div>
+      <div class="drill-sens-pills">
+        <span class="sens-game-tag ttk"></span>
+        <span class="sens-game-tag val"></span>
+        <span class="sens-game-tag apex"></span>
+      </div>
+    `;
+    sensBox.querySelector('.ttk').textContent = d.ttkTag || '';
+    sensBox.querySelector('.val').textContent = 'Valorant：' + (d.valorantSens800 || '');
+    sensBox.querySelector('.apex').textContent = 'Apex：' + (d.apexSens800 || '');
+    card.append(sensBox);
 
     const reason = document.createElement('div');
     reason.className = 'drill-reason';

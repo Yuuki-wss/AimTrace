@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -19,6 +20,7 @@ namespace AimTrace
         private readonly string gripFile;
         private readonly string sensFile;
         private readonly string historyFile;
+        private readonly string projectHistoryFile;
         public readonly string Spool;
         public readonly string SummaryFile;
         public string ReportFolder { get; private set; }
@@ -35,6 +37,7 @@ namespace AimTrace
             gripFile = Path.Combine(appDir, "grip-style.txt");
             sensFile = Path.Combine(appDir, "sens-config.json");
             historyFile = Path.Combine(appDir, "sens-history.json");
+            projectHistoryFile = Path.Combine(appDir, "project-history.json");
             Spool = Path.Combine(appDir, "Pending");
             SummaryFile = Path.Combine(appDir, "latest-summary.json");
             Directory.CreateDirectory(Spool);
@@ -134,6 +137,44 @@ namespace AimTrace
                 var js = new JavaScriptSerializer();
                 string json = js.Serialize(list);
                 TraceFiles.AtomicWrite(historyFile, path => File.WriteAllText(path, json, Encoding.UTF8));
+            }
+            catch { }
+        }
+
+        public Dictionary<string, ProjectHistoryRecord> LoadProjectHistory()
+        {
+            var map = new Dictionary<string, ProjectHistoryRecord>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!File.Exists(projectHistoryFile)) return map;
+                string json = File.ReadAllText(projectHistoryFile, Encoding.UTF8);
+                var js = new JavaScriptSerializer();
+                var list = js.Deserialize<List<ProjectHistoryRecord>>(json);
+                if (list != null)
+                {
+                    foreach (var rec in list)
+                        if (rec != null && !string.IsNullOrEmpty(rec.projectKey))
+                            map[rec.projectKey] = rec;
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        public void SaveProjectHistory(List<ProjectHistoryRecord> updated)
+        {
+            if (updated == null || updated.Count == 0) return;
+            try
+            {
+                var map = LoadProjectHistory();
+                foreach (var rec in updated)
+                {
+                    if (rec != null && !string.IsNullOrEmpty(rec.projectKey))
+                        map[rec.projectKey] = rec;
+                }
+                var js = new JavaScriptSerializer();
+                string json = js.Serialize(map.Values.ToList());
+                TraceFiles.AtomicWrite(projectHistoryFile, path => File.WriteAllText(path, json, Encoding.UTF8));
             }
             catch { }
         }
@@ -448,6 +489,8 @@ namespace AimTrace
 
             var sensProf = ResolveProfileForSource(settings, sourceLabel);
             var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
+            var projHist = settings != null ? settings.LoadProjectHistory() : new Dictionary<string, ProjectHistoryRecord>();
+            List<ProjectHistoryRecord> updatedProj;
 
             reportData = TraceAnalysis.Build(
                 TraceFiles.ReadCsv(pending),
@@ -456,12 +499,19 @@ namespace AimTrace
                 0,
                 settings != null ? settings.GripStyle : "relaxed_claw",
                 sensProf,
-                history);
+                history,
+                recordedAt,
+                projHist,
+                out updatedProj);
 
-            if (settings != null && reportData.samples >= 25 && reportData.sensitivity != null)
+            if (settings != null && reportData.samples >= 25)
             {
-                settings.AppendSensHistory(CreateHistoryEntry(reportData));
-                reportData.sensitivity.history = settings.LoadSensHistory();
+                if (reportData.sensitivity != null)
+                {
+                    settings.AppendSensHistory(CreateHistoryEntry(reportData));
+                    reportData.sensitivity.history = settings.LoadSensHistory();
+                }
+                settings.SaveProjectHistory(updatedProj);
             }
 
             TraceFiles.CopyCsv(pending, csvDest);
@@ -476,6 +526,7 @@ namespace AimTrace
             string rawName = Path.GetFileNameWithoutExtension(csv);
             string sourceLabel = "导入 · " + rawName;
             string recordedAt = "导入于 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            DateTime? parsedStart = null;
 
             string lower = rawName.ToLowerInvariant();
             if (lower.Contains("kovaak")) sourceLabel = "KovaaK’s (导入)";
@@ -486,7 +537,10 @@ namespace AimTrace
             {
                 DateTime parsed;
                 if (DateTime.TryParseExact(parts[0] + "_" + parts[1], TraceFiles.DatePattern, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+                {
                     recordedAt = parsed.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                    parsedStart = parsed;
+                }
             }
 
             string outName = TraceFiles.RecordingName(DateTime.Now, "Import_" + Sanitize(rawName));
@@ -494,6 +548,8 @@ namespace AimTrace
 
             var sensProf = ResolveProfileForSource(settings, sourceLabel);
             var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
+            var projHist = settings != null ? settings.LoadProjectHistory() : new Dictionary<string, ProjectHistoryRecord>();
+            List<ProjectHistoryRecord> updatedProj;
 
             reportData = TraceAnalysis.Build(
                 TraceFiles.ReadCsv(csv),
@@ -502,12 +558,19 @@ namespace AimTrace
                 0,
                 settings != null ? settings.GripStyle : "relaxed_claw",
                 sensProf,
-                history);
+                history,
+                parsedStart,
+                projHist,
+                out updatedProj);
 
-            if (settings != null && reportData.samples >= 25 && reportData.sensitivity != null)
+            if (settings != null && reportData.samples >= 25)
             {
-                settings.AppendSensHistory(CreateHistoryEntry(reportData));
-                reportData.sensitivity.history = settings.LoadSensHistory();
+                if (reportData.sensitivity != null)
+                {
+                    settings.AppendSensHistory(CreateHistoryEntry(reportData));
+                    reportData.sensitivity.history = settings.LoadSensHistory();
+                }
+                settings.SaveProjectHistory(updatedProj);
             }
 
             TraceFiles.WriteHtml(htmlDest, reportData);
