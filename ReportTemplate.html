@@ -164,8 +164,18 @@
     display: inline-block; margin-left: 5px; font-size: 11px; font-weight: 800;
     padding: 1px 7px; border-radius: 6px; vertical-align: middle;
   }
-  .bar-track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .bar-track { height: 8px; border-radius: 999px; background: var(--border); overflow: visible; position: relative; }
   .bar-fill { height: 100%; border-radius: 999px; transition: width .6s ease; }
+  .pb-tick {
+    position: absolute; top: -3px; bottom: -3px; width: 2px; background: rgba(241,245,249,.7);
+    border-radius: 2px; pointer-events: none;
+  }
+  .drill-chain {
+    background: linear-gradient(90deg, rgba(34,211,238,.11), rgba(16,185,129,.08));
+    border: 1px solid rgba(34,211,238,.32); border-radius: 9px; padding: 9px 11px;
+    font-size: 12.4px; color: var(--ink); line-height: 1.55;
+  }
+  .drill-chain strong { color: var(--cyan); display: inline-block; margin-right: 6px; }
   .score-metric-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
   .score-metric-row b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .score-desc { font-size: 12.8px; color: var(--muted); line-height: 1.5; }
@@ -543,12 +553,12 @@
             stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
         </svg>
         <div class="ring-center">
-          <div id="overallScore" class="ring-score">--</div>
-          <div id="overallGrade" class="ring-grade">--</div>
+          <div id="overallScore" class="ring-score" style="font-size:30px">--</div>
+          <div id="overallGrade" class="ring-grade" style="font-size:11px">--</div>
         </div>
       </div>
       <div class="hero-info">
-        <h2 id="heroTitle">综合瞄准能力评估</h2>
+        <h2 id="heroTitle">综合瞄准水平估算</h2>
         <p id="heroDesc" class="hero-desc"></p>
         <div class="kpi-mini">
           <div class="kpi-box"><small>录制时长</small><strong id="kpiDuration">--</strong></div>
@@ -559,19 +569,19 @@
       </div>
     </div>
     <div class="card radar-wrap">
-      <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-        <h3 style="font-size:15px;font-weight:750">六维能力雷达图</h3>
-        <span style="font-size:12px;color:var(--muted)">满分 100 分</span>
+      <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;flex-wrap:wrap">
+        <h3 style="font-size:15px;font-weight:750">六维个人最佳雷达图</h3>
+        <span id="pbRadarNote" style="font-size:11.5px;color:var(--cyan)">虚线 = 个人历史最佳 (100%) · 超 100% 即刷新基准</span>
       </div>
-      <canvas id="radar" role="img" aria-label="六维瞄准能力雷达图"></canvas>
+      <canvas id="radar" role="img" aria-label="六维个人最佳对比雷达图"></canvas>
     </div>
   </section>
 
   <!-- Feature 1: Per-Project Scores -->
   <section class="card section">
     <div class="section-head">
-      <h2 class="section-title">📊 各项目专项评分</h2>
-      <span class="section-sub">基于原生鼠标轨迹拆解的 6 项核心瞄准基本功得分</span>
+      <h2 class="section-title">📊 六维专项表现（相对个人历史最佳）</h2>
+      <span class="section-sub">以你历史最好的一次六维为 100% 基准 · 发挥一半 = 50%，更强 = 125% 并自动成为下次 100% 新标准</span>
     </div>
     <div id="scoreGrid" class="scores-grid"></div>
   </section>
@@ -779,12 +789,12 @@
 
     <div id="sensHistoryWrap" class="hist-table-wrap" hidden>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
-        <span style="font-weight:750;font-size:13.8px">📈 跨轮次灵敏度微调追踪（最近练习对比 · 绿色高亮为最高综合分轮次）</span>
+        <span style="font-weight:750;font-size:13.8px">📈 跨轮次灵敏度微调追踪（最近练习对比 · 绿色高亮为最佳表现轮次）</span>
         <span style="font-size:11.8px;color:var(--muted)">每次微调 ±5% 后同场景打 3~5 轮对比变化</span>
       </div>
       <table class="hist-table">
         <thead>
-          <tr><th>时间</th><th>来源</th><th>DPI × 灵敏度</th><th>cm/360°</th><th>综合分</th><th>路径直度</th><th>过冲率</th><th>紧张度</th></tr>
+          <tr><th>时间</th><th>来源</th><th>DPI × 灵敏度</th><th>cm/360°</th><th>全网水平</th><th>路径直度</th><th>过冲率</th><th>紧张度</th></tr>
         </thead>
         <tbody id="sensHistoryBody"></tbody>
       </table>
@@ -893,7 +903,7 @@
     <summary>指标算法与训练对照说明</summary>
     <p>轨迹数据来自 Windows 原生鼠标输入（Raw Input），单位为鼠标计数（counts），横纵等比例绘制。建议固定鼠标 DPI、灵敏度与同一训练场景进行跨轮次对比。</p>
     <p>路径直度 = 净位移 ÷ 路径总长；<strong>过冲分层判定</strong>：人类正常瞄准很难做到 100% 绝对两点一线，因此回拉量 &lt; 22 计数或 &lt; 14% 靶距仅标记为「正常二次定位」（不计入扣分），只有 ≥ 22 计数且 ≥ 14% 靶距才判定为「明显过冲」，≥ 45 计数且 ≥ 26% 靶距判定为「重度甩飞」。</p>
-    <p><strong>防通胀进阶评分曲线</strong>：v2.3 采用更贴近实战段位的严谨评分标准（一般扎实玩家落在 60~76 分区间，85+ 属于精英/大师级，92+ 属于职业天花板），让每一次练习从 65 → 72 → 80 的涨分都更具成就感。</p>
+    <p><strong>全网前 X% 水平估算 &amp; 个人最佳 100% 基准制</strong>：v2.4 取消主观的 A/B/C/D 评级，总评直接展示本次表现大约处于所有练枪玩家中的「前 X%」（起步玩家如实显示前 70%~85%，绝不虚高）；六维图以你历史最佳一次为 100% 基准，发挥一半为 50%，超越自己打出 125% 时即刷新个人纪录，并自动成为下次练习的 100% 新标准。</p>
     <p>原生鼠标输入不读取游戏内存（100% 安全防封，无任何反作弊风险），因此不包含游戏内靶心坐标或命中率。评分与建议聚焦于纯手部动作力学与控枪质感。</p>
   </details>
 </main>
@@ -943,36 +953,81 @@ byId('sourceMeta').textContent = [
 ].filter(Boolean).join('  ·  ');
 byId('styleChip').textContent = data.styleLabel || '综合轨迹';
 
-const overall = data.overallScore || 0;
-byId('overallScore').textContent = overall > 0 ? overall : '—';
-byId('overallScore').style.color = overall > 0 ? scoreColor(overall) : 'var(--muted)';
+function pctRankColor(topPct) {
+  if (!(topPct > 0)) return 'var(--muted)';
+  if (topPct <= 18) return 'var(--emerald)';
+  if (topPct <= 42) return 'var(--cyan)';
+  if (topPct <= 68) return 'var(--amber)';
+  return 'var(--coral)';
+}
+function pctRankBg(topPct) {
+  if (!(topPct > 0)) return 'var(--card-2)';
+  if (topPct <= 18) return 'var(--emerald-soft)';
+  if (topPct <= 42) return 'var(--cyan-soft)';
+  if (topPct <= 68) return 'var(--amber-soft)';
+  return 'var(--coral-soft)';
+}
+function pbColor(pbPct) {
+  if (pbPct > 100) return 'var(--emerald)';
+  if (pbPct >= 95) return 'var(--cyan)';
+  if (pbPct >= 80) return 'var(--amber)';
+  return 'var(--coral)';
+}
+function pbBg(pbPct) {
+  if (pbPct > 100) return 'var(--emerald-soft)';
+  if (pbPct >= 95) return 'var(--cyan-soft)';
+  if (pbPct >= 80) return 'var(--amber-soft)';
+  return 'var(--coral-soft)';
+}
+
+const topPct = data.topPercentile || 0;
+const beatPct = topPct > 0 ? Math.max(1, 100 - topPct) : 0;
+byId('overallScore').textContent = topPct > 0 ? ('前 ' + topPct + '%') : '—';
+byId('overallScore').style.color = pctRankColor(topPct);
 const gradeEl = byId('overallGrade');
-gradeEl.textContent = (data.overallGrade || '—') + (overall > 0 ? ' 级' : '');
-gradeEl.style.color = scoreColor(overall);
-gradeEl.style.background = scoreBg(overall);
+gradeEl.textContent = topPct > 0 ? ('超越约 ' + beatPct + '% 玩家') : '待采集';
+gradeEl.style.color = pctRankColor(topPct);
+gradeEl.style.background = pctRankBg(topPct);
 
 const arc = byId('overallArc');
 const circ = 2 * Math.PI * 50;
-arc.style.stroke = scoreColor(overall);
+arc.style.stroke = pctRankColor(topPct);
 requestAnimationFrame(() => {
   arc.style.transition = 'stroke-dashoffset .85s cubic-bezier(.22,1,.36,1)';
-  arc.style.strokeDashoffset = String(circ * (1 - Math.max(0, Math.min(100, overall)) / 100));
+  arc.style.strokeDashoffset = String(circ * (1 - Math.max(0, Math.min(98, beatPct)) / 100));
 });
 
-byId('heroTitle').textContent = data.styleLabel || '综合瞄准评估';
-byId('heroDesc').textContent = data.styleDesc || '';
+byId('heroTitle').textContent = data.styleLabel || '综合瞄准水平估算';
+byId('heroDesc').textContent = data.percentileSub || data.styleDesc || '';
 byId('kpiDuration').textContent = elapsed(data.durationMs || 0);
 byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
 byId('kpiEff').textContent = pct(data.medianEfficiency);
 byId('kpiDur').textContent = num(data.medianDurationMs, ' ms');
 
-// Render 6-Project Score Cards
+if (data.pbIsFirstSession) {
+  byId('pbRadarNote').textContent = '首次建立个人 100% 基准 · 下次练习即可对比突破';
+} else if (data.pbNewRecordCount > 0) {
+  byId('pbRadarNote').textContent = '🔥 本轮刷新 ' + data.pbNewRecordCount + ' 项个人纪录（将自动更新为下次 100% 基准）';
+  byId('pbRadarNote').style.color = 'var(--emerald)';
+} else {
+  byId('pbRadarNote').textContent = '虚线 = 历史最佳 (100%) · 已累计追踪 ' + (data.pbSessionsCount || 1) + ' 次训练';
+}
+
+// Render 6-Project PB-Relative Cards (100% = previous PB, >100% = New PB!)
 const scoreGrid = byId('scoreGrid');
 for (const item of (data.scoreItems || [])) {
-  const col = scoreColor(item.score);
-  const bg = scoreBg(item.score);
+  const pv = item.pbPct != null ? item.pbPct : 100;
+  const col = pbColor(pv);
+  const bg = pbBg(pv);
+  const barPct = Math.min(100, Math.max(4, (pv / 130) * 100));
+  const pbMarkPos = (100 / 130) * 100; // 76.9% mark on track = 100% PB!
+  const pillText = data.pbIsFirstSession
+    ? '首次基准'
+    : (item.isNewPb ? ('🔥 +' + (pv - 100) + '% 新纪录') : (pv === 100 ? '持平巅峰' : ('-' + (100 - pv) + '%')));
+
   const card = document.createElement('article');
   card.className = 'score-card';
+  if (item.isNewPb) card.style.borderColor = 'rgba(16,185,129,.55)';
   card.innerHTML = `
     <div class="score-card-top">
       <div>
@@ -980,16 +1035,19 @@ for (const item of (data.scoreItems || [])) {
         <div class="score-sub"></div>
       </div>
       <div class="score-num-wrap">
-        <span class="score-num" style="color:${col}">${item.score}</span>
-        <span class="grade-pill" style="background:${bg};color:${col}">${item.grade}</span>
+        <span class="score-num" style="color:${col}">${pv}%</span>
+        <span class="grade-pill" style="background:${bg};color:${col}">${pillText}</span>
       </div>
     </div>
-    <div class="bar-track"><div class="bar-fill" style="width:${item.score}%;background:${col}"></div></div>
+    <div class="bar-track" title="竖线为个人历史最佳 100% 基准">
+      <div class="bar-fill" style="width:${barPct.toFixed(1)}%;background:${col}"></div>
+      <div class="pb-tick" style="left:${pbMarkPos.toFixed(1)}%"></div>
+    </div>
     <div class="score-metric-row"><span></span><b></b></div>
     <div class="score-desc"></div>
   `;
   card.querySelector('.score-name').textContent = item.name;
-  card.querySelector('.score-sub').textContent = item.subtitle;
+  card.querySelector('.score-sub').textContent = item.subtitle + ' · ' + (item.pbDeltaText || '');
   card.querySelector('.score-metric-row span').textContent = item.metricLabel;
   card.querySelector('.score-metric-row b').textContent = item.metricValue;
   card.querySelector('.score-desc').textContent = item.summary;
@@ -1792,7 +1850,7 @@ if (hist.length > 0) {
     tds[1].textContent = h.source || '';
     tds[2].textContent = sensTxt;
     tds[3].textContent = cmTxt;
-    tds[4].querySelector('strong').textContent = h.overallScore + ' 分';
+    tds[4].querySelector('strong').textContent = (h.topPercentile > 0) ? ('前 ' + h.topPercentile + '%') : (h.overallScore + ' 分');
     tds[5].textContent = Number(h.straightnessPct || 0).toFixed(1) + '%';
     tds[6].textContent = Number(h.overshootPct || 0).toFixed(1) + '%';
     tds[7].textContent = (h.tensionIndex || 0) + ' 紧张度';
@@ -1840,6 +1898,14 @@ function renderDrills() {
     head.querySelector('span[style*="color:var(--muted)"]').textContent = d.category;
     head.querySelector('.chip.emerald').textContent = d.duration;
     card.append(head);
+
+    if (d.diagnosisChain) {
+      const chain = document.createElement('div');
+      chain.className = 'drill-chain';
+      chain.innerHTML = `<strong>🎯 靶型处方：${d.targetType || ''}</strong><span></span>`;
+      chain.querySelector('span').textContent = d.diagnosisChain;
+      card.append(chain);
+    }
 
     if (activePlatform === 'all' || activePlatform === 'kv') {
       const row = document.createElement('div');
@@ -1928,7 +1994,7 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-// Radar Chart
+// PB-100% Relative Radar Chart (Dashed ring = 100% Personal Best; >100% punches OUTSIDE!)
 function drawRadar() {
   const canvas = byId('radar');
   const { ctx, width, height } = getCtx(canvas);
@@ -1943,9 +2009,14 @@ function drawRadar() {
   const textCol = cssVar('--ink');
   const mutedCol = cssVar('--muted');
 
-  // Grid rings
-  for (let ring = 1; ring <= 4; ring++) {
-    const r = radius * ring / 4;
+  const maxVal = items.reduce((m, it) => Math.max(m, it.pbPct || 100), 100);
+  const maxScale = Math.max(125, Math.ceil((maxVal + 8) / 10) * 10); // e.g. 125% or 140%
+
+  // Background guide rings (50%, 100% PB dashed, maxScale outer)
+  const rings = [50, 100, maxScale];
+  for (const rv of rings) {
+    const r = radius * (rv / maxScale);
+    ctx.save();
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
@@ -1954,9 +2025,16 @@ function drawRadar() {
       if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
     }
     ctx.closePath();
-    ctx.strokeStyle = borderCol;
-    ctx.lineWidth = ring === 4 ? 1.2 : 0.8;
+    if (rv === 100) {
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(34,211,238,.72)';
+      ctx.lineWidth = 1.5;
+    } else {
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 0.85;
+    }
     ctx.stroke();
+    ctx.restore();
   }
 
   // Spokes + Labels
@@ -1972,23 +2050,25 @@ function drawRadar() {
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    const lx = cx + Math.cos(a) * (radius + 24);
-    const ly = cy + Math.sin(a) * (radius + 18);
+    const pv = items[i].pbPct != null ? items[i].pbPct : 100;
+    const lx = cx + Math.cos(a) * (radius + 25);
+    const ly = cy + Math.sin(a) * (radius + 19);
     ctx.textAlign = Math.abs(Math.cos(a)) < 0.2 ? 'center' : (Math.cos(a) > 0 ? 'left' : 'right');
     ctx.textBaseline = 'middle';
     ctx.fillStyle = textCol;
     ctx.fillText(items[i].name, lx, ly - 6);
-    ctx.fillStyle = mutedCol;
-    ctx.font = '700 11px "Segoe UI",sans-serif';
-    ctx.fillText(items[i].score + '分', lx, ly + 8);
+    ctx.fillStyle = pv > 100 ? '#10b981' : (pv >= 95 ? '#22d3ee' : mutedCol);
+    ctx.font = '700 11.5px "Segoe UI",sans-serif';
+    ctx.fillText(pv + '%' + (pv > 100 ? ' ↑' : ''), lx, ly + 8);
     ctx.font = '600 11.5px "Segoe UI","Microsoft YaHei UI",sans-serif';
   }
 
-  // Data polygon
+  // Current performance polygon relative to PB (100%)
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
-    const r = radius * Math.max(0.08, (items[i].score || 0) / 100);
+    const pv = items[i].pbPct != null ? items[i].pbPct : 100;
+    const r = radius * Math.max(0.12, Math.min(1.0, pv / maxScale));
     const x = cx + Math.cos(a) * r;
     const y = cy + Math.sin(a) * r;
     if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
@@ -1996,20 +2076,21 @@ function drawRadar() {
   ctx.closePath();
   const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
   grad.addColorStop(0, 'rgba(34,211,238,.28)');
-  grad.addColorStop(1, 'rgba(16,185,129,.28)');
+  grad.addColorStop(1, 'rgba(16,185,129,.32)');
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.strokeStyle = '#10b981';
   ctx.lineWidth = 2.2;
   ctx.stroke();
 
-  // Vertex dots
+  // Vertex dots (bright gold/emerald if breaking 100% PB!)
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
-    const r = radius * Math.max(0.08, (items[i].score || 0) / 100);
+    const pv = items[i].pbPct != null ? items[i].pbPct : 100;
+    const r = radius * Math.max(0.12, Math.min(1.0, pv / maxScale));
     ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#22d3ee';
+    ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, pv > 100 ? 4.8 : 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = pv > 100 ? '#f59e0b' : '#22d3ee';
     ctx.fill();
   }
 }

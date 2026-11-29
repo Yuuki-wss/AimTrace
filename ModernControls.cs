@@ -377,15 +377,13 @@ namespace AimTrace
 
     public sealed class ScoreRingControl : Control
     {
-        public int Score { get; set; }
-        public string Grade { get; set; }
+        public int TopPercentile { get; set; } // e.g. 26 => "前 26%"
         public bool HasScore { get; set; }
 
         public ScoreRingControl()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
             Size = new Size(88, 88);
-            Grade = "—";
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -401,10 +399,11 @@ namespace AimTrace
                 e.Graphics.DrawEllipse(trackPen, rect);
             }
 
-            if (HasScore && Score > 0)
+            if (HasScore && TopPercentile > 0)
             {
-                Color accent = Theme.GradeColor(Score);
-                float sweep = Math.Max(6f, Math.Min(360f, Score / 100f * 360f));
+                int beat = Math.Max(5, Math.Min(99, 100 - TopPercentile));
+                Color accent = TopPercentile <= 20 ? Theme.Emerald : (TopPercentile <= 45 ? Theme.Cyan : Theme.Amber);
+                float sweep = Math.Max(18f, Math.Min(355f, beat / 100f * 360f));
                 using (var arcPen = new Pen(accent, 6.5f))
                 {
                     arcPen.StartCap = LineCap.Round;
@@ -412,14 +411,14 @@ namespace AimTrace
                     e.Graphics.DrawArc(arcPen, rect, -90f, sweep);
                 }
 
-                using (var numFont = new Font("Segoe UI", 18f, FontStyle.Bold))
-                using (var gradeFont = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                using (var lblFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold))
+                using (var numFont = new Font("Segoe UI", 14.5f, FontStyle.Bold))
                 {
-                    TextRenderer.DrawText(e.Graphics, Score.ToString(), numFont,
-                        new Rectangle(0, 15, Width, 34), Theme.TextPrimary,
+                    TextRenderer.DrawText(e.Graphics, "全网估算", lblFont,
+                        new Rectangle(0, 17, Width, 18), Theme.TextMuted,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                    TextRenderer.DrawText(e.Graphics, Grade + " 级", gradeFont,
-                        new Rectangle(0, 48, Width, 20), accent,
+                    TextRenderer.DrawText(e.Graphics, "前" + TopPercentile + "%", numFont,
+                        new Rectangle(0, 36, Width, 34), accent,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
             }

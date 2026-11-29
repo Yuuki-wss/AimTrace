@@ -536,7 +536,7 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.3 · 新版防通胀评分、分项目多轮/跨次对比、握法与灵敏度调试",
+                Text = "AimTrace v2.4 · 全网前 X% 水平估算 · 个人最佳 100% 雷达 · 强针对性靶型处方",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,
@@ -736,11 +736,13 @@ namespace AimTrace
 
         private void UpdateSummaryCard()
         {
-            if (latestSummary != null && latestSummary.overallScore > 0)
+            if (latestSummary != null && (latestSummary.topPercentile > 0 || latestSummary.overallScore > 0))
             {
+                int pct = latestSummary.topPercentile > 0
+                    ? latestSummary.topPercentile
+                    : TraceAnalysis.ComputeGlobalTopPercentile(latestSummary.overallScore);
                 scoreRing.HasScore = true;
-                scoreRing.Score = latestSummary.overallScore;
-                scoreRing.Grade = latestSummary.grade ?? "—";
+                scoreRing.TopPercentile = pct;
                 scoreRing.Invalidate();
 
                 summaryHeader.Text = (latestSummary.source ?? "训练复盘") + "  ·  " + (latestSummary.recordedAt ?? "");
@@ -789,13 +791,13 @@ namespace AimTrace
                 recordedAt = data.recordedAt,
                 reportPath = htmlPath,
                 styleLabel = data.styleLabel,
+                topPercentile = data.topPercentile,
                 overallScore = data.overallScore,
-                grade = data.overallGrade,
                 clicks = data.clicks,
                 durationSec = data.durationMs / 1000.0,
-                topStrength = best != null ? (best.name + " " + best.score + " 分 (" + best.metricValue + ")") : "状态在线",
-                topFocus = worst != null ? (worst.name + " " + worst.score + " 分 (" + worst.metricValue + ")") : "均衡提升",
-                topDrill = drill != null ? (drill.kovaaksName + " / " + drill.aimlabsName) : "见复盘报告",
+                topStrength = best != null ? (best.name + " " + best.pbPct + "% PB (" + best.metricValue + ")") : "状态在线",
+                topFocus = worst != null ? (worst.name + " " + worst.pbPct + "% PB (" + worst.metricValue + ")") : "均衡提升",
+                topDrill = drill != null ? (drill.targetType + " · " + drill.kovaaksName.Split('/')[0].Trim()) : "见复盘报告",
                 tensionIndex = data.tension != null ? data.tension.index : 0,
                 tensionLabel = data.tension != null ? data.tension.label : ""
             };
@@ -1004,12 +1006,12 @@ namespace AimTrace
                     });
                     reportPath = html;
                     SaveSummaryFromReport(built, html);
-                    saveStatus.Text = "复盘报告已生成：" + Path.GetFileName(html) + "（综合 " + built.overallScore + " 分 · " + built.overallGrade + " 级）";
+                    saveStatus.Text = "复盘报告已生成：" + Path.GetFileName(html) + "（全网约 " + built.percentileLabel + " 水平）";
                     saveStatus.ForeColor = Theme.Emerald;
                     try
                     {
                         tray.ShowBalloonTip(3500, "AimTrace 复盘报告已就绪",
-                            built.styleLabel + " · 综合 " + built.overallScore + " 分（" + built.overallGrade + " 级），点击托盘打开查看建议！",
+                            built.styleLabel + " · 全网约 " + built.percentileLabel + " 水平，点击托盘打开查看复盘！",
                             ToolTipIcon.Info);
                     }
                     catch { }
@@ -1127,7 +1129,7 @@ namespace AimTrace
                     });
                     reportPath = html;
                     SaveSummaryFromReport(built, html);
-                    saveStatus.Text = "导入分析完成：" + Path.GetFileName(html) + "（综合 " + built.overallScore + " 分 · " + built.overallGrade + " 级）";
+                    saveStatus.Text = "导入分析完成：" + Path.GetFileName(html) + "（全网约 " + built.percentileLabel + " 水平）";
                     saveStatus.ForeColor = Theme.Emerald;
                     OpenPath(html);
                 }

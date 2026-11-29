@@ -33,6 +33,7 @@ namespace AimTrace
         public string scale { get; set; }
         public double cm360 { get; set; }
         public int overallScore { get; set; }
+        public int topPercentile { get; set; }
         public double straightnessPct { get; set; }
         public double overshootPct { get; set; }
         public int tensionIndex { get; set; }

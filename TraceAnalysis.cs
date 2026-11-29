@@ -34,13 +34,18 @@ namespace AimTrace
         public double[][] timeline { get; set; }
         public List<ClickTrace> shots { get; set; }
 
-        // v2 Coach & Scoring Fields
+        // v2.4 Percentile & PB-Relative Radar Fields (No A/B/C/D letter grades!)
         public string defaultGrip { get; set; }
         public string styleKey { get; set; }
         public string styleLabel { get; set; }
         public string styleDesc { get; set; }
-        public int overallScore { get; set; }
-        public string overallGrade { get; set; }
+        public int overallScore { get; set; }          // internal raw composite index
+        public int topPercentile { get; set; }         // e.g. 26 => "前 26%" (1..95, lower is better)
+        public string percentileLabel { get; set; }    // e.g. "前 26%"
+        public string percentileSub { get; set; }      // e.g. "估算处于全网练枪玩家前 26% 区间（超越约 74% 玩家）"
+        public bool pbIsFirstSession { get; set; }
+        public int pbNewRecordCount { get; set; }
+        public int pbSessionsCount { get; set; }
         public List<ScoreItem> scoreItems { get; set; }
         public CoachFeedback coach { get; set; }
         public List<DrillRecommendation> recommendedDrills { get; set; }
@@ -110,8 +115,10 @@ namespace AimTrace
         public string key { get; set; }
         public string name { get; set; }
         public string subtitle { get; set; }
-        public int score { get; set; }
-        public string grade { get; set; }
+        public int score { get; set; }        // raw underlying quality index (internal / comparison)
+        public int pbPct { get; set; }        // Personal-Best relative % (100% = previous PB, 50% = half, 125% = new PB!)
+        public bool isNewPb { get; set; }
+        public string pbDeltaText { get; set; }
         public string metricLabel { get; set; }
         public string metricValue { get; set; }
         public string summary { get; set; }
@@ -156,6 +163,8 @@ namespace AimTrace
     {
         public string focusKey { get; set; }
         public string focusTag { get; set; }
+        public string targetType { get; set; }      // e.g. "长 TTK 恒速移动靶" / "闪烁突发小球靶" / "纯静态固定靶"
+        public string diagnosisChain { get; set; }  // Explicit cause -> target-type rationale
         public string kovaaksName { get; set; }
         public string aimlabsName { get; set; }
         public string category { get; set; }
@@ -216,9 +225,12 @@ namespace AimTrace
             List<SensHistoryEntry> sensHistory,
             DateTime? sessionStartLocal,
             Dictionary<string, ProjectHistoryRecord> projectHistory,
-            out List<ProjectHistoryRecord> updatedProjectHistory)
+            PersonalBestRadar previousPb,
+            out List<ProjectHistoryRecord> updatedProjectHistory,
+            out PersonalBestRadar nextPb)
         {
             updatedProjectHistory = new List<ProjectHistoryRecord>();
+            nextPb = previousPb;
             var sampleList = samples != null ? samples.ToList() : new List<Sample>();
             int totalSamples = sampleList.Count;
             long maxTimeUs = durationUsOverride;
@@ -448,10 +460,10 @@ namespace AimTrace
                 shots = plotShots
             };
 
-            // 1. Hand Tension first (so recalibrated Micro score incorporates click-impact stability!)
+            // 1. Hand Tension first (so Micro score incorporates real click-impact stability!)
             report.tension = AnalyzeHandTension(sampleList, report, allClicks, maxTimeUs);
-            // 2. Recalibrated Scores, Coach Feedback, Recommended Drills
-            BuildCoachingEngine(report, allClicks, rhythmCv, activeIntervals.Count);
+            // 2. Global Percentile, PB-100% Relative Radar, Coach Feedback & Cause-Driven Targeted Drills
+            BuildCoachingEngine(report, allClicks, rhythmCv, activeIntervals.Count, previousPb, out nextPb);
             // 3. Dynamic Sensitivity Tuner
             report.sensitivity = AnalyzeSensitivity(report, sensProfile, sensHistory);
             // 4. Per-Project Round Comparison & Aborted-Run Filtering
@@ -622,7 +634,8 @@ namespace AimTrace
                 fatigueDriftPct = fatigueDriftPct
             };
             subReport.tension = AnalyzeHandTension(sampleList, subReport, allClicks, maxTimeUs);
-            BuildCoachingEngine(subReport, allClicks, rhythmCv, activeIntervals.Count);
+            PersonalBestRadar dummyPb;
+            BuildCoachingEngine(subReport, allClicks, rhythmCv, activeIntervals.Count, null, out dummyPb);
             return subReport;
         }
 
@@ -884,8 +897,15 @@ namespace AimTrace
             scores.Add(Clamp(score, 32.0, 98.0));
         }
 
-        private static void BuildCoachingEngine(ReportData r, List<ClickTrace> allClicks, double rhythmCv, int rhythmSamples)
+        private static void BuildCoachingEngine(
+            ReportData r,
+            List<ClickTrace> allClicks,
+            double rhythmCv,
+            int rhythmSamples,
+            PersonalBestRadar prevPb,
+            out PersonalBestRadar nextPb)
         {
+            nextPb = prevPb;
             // 1. Identify Training Style
             bool noData = r.samples < 25;
             double revRate = r.usefulShots > 0 ? (double)r.reverseShots / r.usefulShots : 0.0;
@@ -943,7 +963,7 @@ namespace AimTrace
                 straightScore = (int)Math.Round(Clamp(raw, 28.0, 96.0));
                 straightMetric = (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%";
                 if (straightScore >= 82) straightSummary = "拉枪路径高度笔直，几乎没有多余弧线，具备高分段大臂与手腕方向协同。";
-                else if (straightScore >= 68) straightSummary = "整体拉枪线路较直，偶发轻度弧线绕路，进一步压缩低直度失误发即可突破 80+。";
+                else if (straightScore >= 68) straightSummary = "整体拉枪线路较直，偶发轻度弧线绕路，进一步压缩低直度失误发即可持续刷新个人 100% 纪录。";
                 else straightSummary = "轨迹弯曲度偏高，存在明显弧线绕路，拉枪发力轨迹需要刻意拉直。";
             }
             else
@@ -964,7 +984,7 @@ namespace AimTrace
                 stopScore = (int)Math.Round(Clamp(raw, 28.0, 96.0));
                 stopMetric = (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 明显过冲（含 " + (minorRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 正常二次定位）";
                 if (stopScore >= 80) stopSummary = "急停刹得非常干脆，大幅甩飞极少，偶尔的小幅二次定位属于正常人类微调。";
-                else if (stopScore >= 66) stopSummary = "大部分急停在可控区间，但仍有一定比例超过靶距 14% 的明显过冲，提早半拍减速可明显提分。";
+                else if (stopScore >= 66) stopSummary = "大部分急停在可控区间，但仍有一定比例超过靶距 14% 的明显过冲，提早半拍减速即可拔高个人急停上限。";
                 else stopSummary = "明显/重度过冲比例偏高，初段甩枪惯性过大或接近目标时刹停偏晚。";
             }
             else
@@ -985,7 +1005,7 @@ namespace AimTrace
                 microScore = (int)Math.Round(Clamp(raw, 30.0, 96.0));
                 microMetric = (lateRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 急点 · " + (clickTwitchRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 点按偏移";
                 if (microScore >= 82) microSummary = "点击前停得极稳，且按左键瞬间几乎不带偏鼠标，微调定准已达精英水准。";
-                else if (microScore >= 68) microSummary = "点击前停顿纪律较好，但按左键瞬间仍有轻微压抖或微调余量，练好独立食指轻点可冲击 80+。";
+                else if (microScore >= 68) microSummary = "点击前停顿纪律较好，但按左键瞬间仍有轻微压抖或微调余量，练好独立食指轻点即可轻松刷新个人纪录。";
                 else microSummary = "末段急点或点击瞬间压抖较明显，存在尚未完全停稳便开火或按键带偏鼠标的问题。";
             }
             else
@@ -1021,11 +1041,11 @@ namespace AimTrace
             // (5) Tracking Smoothness & Velocity Control (Recalibrated: typical smooth 68-78, pro silky 85-93)
             double rawSmooth = noData ? 0.0 : (r.smoothnessIndex * 0.84 - r.spikeRate * 32.0);
             int smoothScore = noData ? 0 : (int)Math.Round(Clamp(rawSmooth, 30.0, 95.0));
-            string smoothMetric = noData ? "—" : smoothScore.ToString(CultureInfo.InvariantCulture) + " 平滑分";
+            string smoothMetric = noData ? "—" : "平滑指数 " + smoothScore.ToString(CultureInfo.InvariantCulture);
             string smoothSummary;
             if (noData) smoothSummary = "暂无连续移动轨迹样本。";
             else if (smoothScore >= 82) smoothSummary = "连续拉动速度曲线极其顺滑，发力均匀如丝，具备高水准匀速控枪质感。";
-            else if (smoothScore >= 68) smoothSummary = "速度控制整体平顺，中段偶有细微加速波动，进一步放松握力可向 85+ 迈进。";
+            else if (smoothScore >= 68) smoothSummary = "速度控制整体平顺，中段偶有细微加速波动，进一步放松握力即可再破个人平滑上限。";
             else smoothSummary = "移动速度波动偏大，存在反复“加速—急刹—再追”的阶梯感，建议降低握鼠紧绷度。";
 
             // (6) Consistency & Muscle Memory (Stricter IQR & fatigue drift)
@@ -1041,7 +1061,7 @@ namespace AimTrace
                     ? "稳定 (" + (r.fatigueDriftPct >= 0 ? "+" : "") + r.fatigueDriftPct.ToString("0.0", CultureInfo.InvariantCulture) + "%)"
                     : "后半程 " + r.fatigueDriftPct.ToString("0.0", CultureInfo.InvariantCulture) + "%";
                 if (consistScore >= 80) consistSummary = "全程发挥高度一致，动作复现性出色，后半程依然稳住肌肉记忆。";
-                else if (consistScore >= 66) consistSummary = "整体稳定性良好，偶有失常波动，减少离散发并保持手腕放松可显著提分。";
+                else if (consistScore >= 66) consistSummary = "整体稳定性良好，偶有失常波动，减少离散发并保持手腕放松即可刷新稳定纪录。";
                 else consistSummary = "轨迹一致性偏低或后半程出现疲劳下滑，建议采用“短轮次 + 间歇放松”练法。";
             }
             else
@@ -1062,25 +1082,100 @@ namespace AimTrace
                 wStraight = 0.20; wStop = 0.20; wMicro = 0.14; wTempo = 0.16; wSmooth = 0.18; wConsist = 0.12;
             }
 
-            items.Add(new ScoreItem { key = "straightness", name = "路径直度", subtitle = "弹道效率", score = straightScore, grade = GradeOf(straightScore), metricLabel = "直度中位数", metricValue = straightMetric, summary = straightSummary, weight = wStraight });
-            items.Add(new ScoreItem { key = "stopping", name = "急停控枪", subtitle = "防过冲能力", score = stopScore, grade = GradeOf(stopScore), metricLabel = "过冲回拉率", metricValue = stopMetric, summary = stopSummary, weight = wStop });
-            items.Add(new ScoreItem { key = "micro", name = "微调定准", subtitle = "终段稳定性", score = microScore, grade = GradeOf(microScore), metricLabel = "末段急点率", metricValue = microMetric, summary = microSummary, weight = wMicro });
-            items.Add(new ScoreItem { key = "tempo", name = "甩枪节奏", subtitle = "定位与衔接", score = tempoScore, grade = GradeOf(tempoScore), metricLabel = "移动到点击", metricValue = tempoMetric, summary = tempoSummary, weight = wTempo });
-            items.Add(new ScoreItem { key = "smoothness", name = "跟枪平滑", subtitle = "匀速控制", score = smoothScore, grade = GradeOf(smoothScore), metricLabel = "速度平滑度", metricValue = smoothMetric, summary = smoothSummary, weight = wSmooth });
-            items.Add(new ScoreItem { key = "consistency", name = "动作稳定", subtitle = "肌肉记忆", score = consistScore, grade = GradeOf(consistScore), metricLabel = "全程稳定性", metricValue = consistMetric, summary = consistSummary, weight = wConsist });
+            items.Add(new ScoreItem { key = "straightness", name = "路径直度", subtitle = "弹道效率", score = straightScore, metricLabel = "直度中位数", metricValue = straightMetric, summary = straightSummary, weight = wStraight });
+            items.Add(new ScoreItem { key = "stopping", name = "急停控枪", subtitle = "防过冲能力", score = stopScore, metricLabel = "过冲回拉率", metricValue = stopMetric, summary = stopSummary, weight = wStop });
+            items.Add(new ScoreItem { key = "micro", name = "微调定准", subtitle = "终段稳定性", score = microScore, metricLabel = "末段急点率", metricValue = microMetric, summary = microSummary, weight = wMicro });
+            items.Add(new ScoreItem { key = "tempo", name = "甩枪节奏", subtitle = "定位与衔接", score = tempoScore, metricLabel = "移动到点击", metricValue = tempoMetric, summary = tempoSummary, weight = wTempo });
+            items.Add(new ScoreItem { key = "smoothness", name = "跟枪平滑", subtitle = "匀速控制", score = smoothScore, metricLabel = "速度平滑度", metricValue = smoothMetric, summary = smoothSummary, weight = wSmooth });
+            items.Add(new ScoreItem { key = "consistency", name = "动作稳定", subtitle = "肌肉记忆", score = consistScore, metricLabel = "全程稳定性", metricValue = consistMetric, summary = consistSummary, weight = wConsist });
+
+            // Apply Personal-Best 100% Relative Scoring & Ratchet (125% becomes next time's 100%!)
+            bool hasPrevPb = prevPb != null && prevPb.straightness > 0 && prevPb.stopping > 0 && prevPb.micro > 0;
+            r.pbIsFirstSession = !hasPrevPb;
+            r.pbSessionsCount = hasPrevPb ? (prevPb.sessionsCount + 1) : 1;
+            int newRecords = 0;
+
+            var updatedPb = new PersonalBestRadar
+            {
+                straightness = hasPrevPb ? prevPb.straightness : straightScore,
+                stopping = hasPrevPb ? prevPb.stopping : stopScore,
+                micro = hasPrevPb ? prevPb.micro : microScore,
+                tempo = hasPrevPb ? prevPb.tempo : tempoScore,
+                smoothness = hasPrevPb ? prevPb.smoothness : smoothScore,
+                consistency = hasPrevPb ? prevPb.consistency : consistScore,
+                sessionsCount = r.pbSessionsCount,
+                updatedAt = r.recordedAt
+            };
+
+            foreach (var it in items)
+            {
+                if (noData)
+                {
+                    it.pbPct = 0;
+                    it.pbDeltaText = "待采集";
+                    continue;
+                }
+                if (!hasPrevPb)
+                {
+                    it.pbPct = 100;
+                    it.isNewPb = false;
+                    it.pbDeltaText = "首次建档 100% 基准";
+                }
+                else
+                {
+                    double refVal = GetPbField(prevPb, it.key);
+                    if (refVal < 15.0) refVal = it.score;
+                    int pctVal = (int)Math.Round(Clamp((it.score / refVal) * 100.0, 20.0, 180.0));
+                    it.pbPct = pctVal;
+                    if (pctVal > 100)
+                    {
+                        it.isNewPb = true;
+                        it.pbDeltaText = "🔥 刷新个人纪录 (+" + (pctVal - 100) + "%) · 将成为下次 100% 基准";
+                        newRecords++;
+                        SetPbField(updatedPb, it.key, it.score);
+                    }
+                    else if (pctVal == 100)
+                    {
+                        it.isNewPb = false;
+                        it.pbDeltaText = "持平个人巅峰 (100%)";
+                    }
+                    else
+                    {
+                        it.isNewPb = false;
+                        it.pbDeltaText = "当前为个人最佳的 " + pctVal + "%（距巅峰 -" + (100 - pctVal) + "%）";
+                    }
+                }
+            }
+            r.pbNewRecordCount = newRecords;
+            if (!noData) nextPb = updatedPb;
 
             r.scoreItems = items;
 
             double weighted = 0.0;
             foreach (var it in items) weighted += it.score * it.weight;
             r.overallScore = noData ? 0 : (int)Math.Round(Clamp(weighted, 0.0, 100.0));
-            r.overallGrade = noData ? "—" : GradeOf(r.overallScore);
+            r.topPercentile = noData ? 0 : ComputeGlobalTopPercentile(r.overallScore);
+            r.percentileLabel = noData ? "—" : ("前 " + r.topPercentile + "%");
+            if (noData)
+            {
+                r.percentileSub = "完成一轮有效练习后即可估算你的全网玩家排位百分比";
+            }
+            else
+            {
+                int beatPct = 100 - r.topPercentile;
+                string tierHint = r.topPercentile <= 10 ? "顶尖硬核水平"
+                    : r.topPercentile <= 25 ? "高阶熟练水平"
+                    : r.topPercentile <= 45 ? "中上稳健水平"
+                    : r.topPercentile <= 68 ? "成长期进阶水平"
+                    : "起步打基础阶段（提升空间非常大！）";
+                r.percentileSub = "本次练习大约处于所有练枪玩家的「前 " + r.topPercentile + "%」水平（超越约 " + beatPct + "% 玩家 · " + tierHint + "，仅供参考）";
+            }
 
             // 3. Build Coach Feedback: Trajectory Recognition -> Encouragement FIRST -> Problem Analysis -> Actionable Advice
             r.coach = BuildCoachNarrative(r, allClicks, items, revRate, lateRate, curveRate);
 
-            // 4. Build Recommended KovaaK's & Aimlabs Scenarios + 20-Min Routine
-            BuildRecommendedDrills(r, items);
+            // 4. Build Cause-Driven Strongly Targeted Recommended Scenarios + 20-Min Routine
+            BuildTargetedDrillPlan(r, items, revRate, lateRate, curveRate, clickTwitchRate);
         }
 
         private static CoachFeedback BuildCoachNarrative(
@@ -1126,7 +1221,8 @@ namespace AimTrace
             string holdStr = r.medianHoldMs.HasValue ? r.medianHoldMs.Value.ToString("0", CultureInfo.InvariantCulture) + " ms" : "—";
 
             coach.profileBadges.Add(r.styleLabel);
-            coach.profileBadges.Add("综合 " + r.overallScore + " 分 · " + r.overallGrade + " 级");
+            coach.profileBadges.Add("全网约 " + r.percentileLabel + " 水平");
+            if (r.pbNewRecordCount > 0) coach.profileBadges.Add("刷新 " + r.pbNewRecordCount + " 项个人纪录");
             if (r.usefulShots >= 8) coach.profileBadges.Add(r.usefulShots + " 次有效定位");
             if (r.holdMoveRatio >= 0.35) coach.profileBadges.Add("长按追踪占比 " + Math.Round(r.holdMoveRatio * 100) + "%");
             else if (r.medianHoldMs.HasValue) coach.profileBadges.Add("平均点击时长 " + holdStr);
@@ -1183,7 +1279,7 @@ namespace AimTrace
                 {
                     title = "基础动作已经非常扎实，可向更高难度进阶",
                     severity = "low",
-                    metric = "六维均衡 · " + r.overallScore + " 分",
+                    metric = "六维均衡 · 全网" + r.percentileLabel,
                     detail = "本轮各项轨迹指标都没有明显硬伤！如果想突破下一个段位，可以尝试缩小目标体积或刻意提高 10% 的出手速度，逼出极限状态下的细微瑕疵再针对性打磨。",
                     exampleShots = allClicks.Where(c => c.efficiency.HasValue).OrderBy(c => c.efficiency.Value).Take(3).Select(c => c.number).ToList()
                 });
@@ -1245,31 +1341,32 @@ namespace AimTrace
 
         private static CoachHighlight CreateEncouragement(ScoreItem item, ReportData r, List<ClickTrace> allClicks)
         {
+            string pbTag = item.isNewPb ? ("刷新个人纪录 " + item.pbPct + "%") : ("个人最佳 " + item.pbPct + "%");
             if (item.key == "straightness")
             {
                 return new CoachHighlight
                 {
-                    title = "弹道超级笔直，拉枪方向感非常出色！",
-                    badge = "路径直度 " + item.score + " 分",
-                    detail = "你的路径直度中位数高达 " + item.metricValue + "，说明你从起点到目标的发力路径很干净，很少出现无意义的画弧绕路。这是高水平拉枪最核心的底子，继续保持！"
+                    title = "弹道笔直干净，拉枪方向感很扎实！",
+                    badge = "路径直度 · " + pbTag,
+                    detail = "你的路径直度中位数达到 " + item.metricValue + "，说明你从起点到目标的发力路径很干净，很少出现无意义的画弧绕路。这是高水平拉枪最核心的底子，继续保持！"
                 };
             }
             if (item.key == "micro")
             {
                 return new CoachHighlight
                 {
-                    title = "急停开火非常冷静，微调纪律性拉满！",
-                    badge = "微调定准 " + item.score + " 分",
-                    detail = "末段急点率仅 " + item.metricValue + "，说明你绝大多数时候都能做到“准星停稳再开枪”，而不是靠运气边甩边点。这个好习惯能极大提高你的实战爆头稳定性！"
+                    title = "急停开火冷静克制，微调纪律性在线！",
+                    badge = "微调定准 · " + pbTag,
+                    detail = "本轮微调实测 " + item.metricValue + "，说明你在点击前有很强的“确认再开火”意识，而不是盲目边甩边点。这个好习惯能极大提高你的实战爆头稳定性！"
                 };
             }
             if (item.key == "stopping")
             {
                 return new CoachHighlight
                 {
-                    title = "急停刹得住，控枪手感非常扎实！",
-                    badge = "急停控枪 " + item.score + " 分",
-                    detail = "过冲回拉率控制在了 " + item.metricValue + "，说明你对当前灵敏度和鼠标垫摩擦力的距离感非常敏锐，能精准刹停在目标附近。"
+                    title = "急停刹得住，大幅过冲控制得非常稳！",
+                    badge = "急停控枪 · " + pbTag,
+                    detail = "本轮急停表现 " + item.metricValue + "，大幅甩飞极少，说明你对当前灵敏度和鼠标垫阻尼的距离感非常敏锐。"
                 };
             }
             if (item.key == "tempo")
@@ -1277,7 +1374,7 @@ namespace AimTrace
                 return new CoachHighlight
                 {
                     title = "出手果断利落，节奏衔接很流畅！",
-                    badge = "甩枪节奏 " + item.score + " 分",
+                    badge = "甩枪节奏 · " + pbTag,
                     detail = "移动到点击中位数仅 " + item.metricValue + "，整体拉枪爆发力和开火节奏非常紧凑，具备很强的对枪先手能力！"
                 };
             }
@@ -1286,15 +1383,15 @@ namespace AimTrace
                 return new CoachHighlight
                 {
                     title = "拉动丝滑稳定，速度控制很有质感！",
-                    badge = "跟枪平滑 " + item.score + " 分",
-                    detail = "你的速度平滑评分达到 " + item.score + " 分，鼠标移动连贯顺滑，说明手腕和手臂的发力过渡非常协调，打跟枪和架枪会非常有优势。"
+                    badge = "跟枪平滑 · " + pbTag,
+                    detail = "你的连续移动平滑度表现亮眼（相对个人最佳 " + item.pbPct + "%），说明手腕和前臂的发力过渡非常协调，打跟枪和架枪会非常有优势。"
                 };
             }
             return new CoachHighlight
             {
-                title = "全程输出极稳，肌肉记忆在线！",
-                badge = "动作稳定 " + item.score + " 分",
-                detail = "整轮训练的轨迹一致性达到 " + item.score + " 分（" + item.metricValue + "），前后半程手感几乎没有掉线，说明你的基础肌耐力和专注度都很棒！"
+                title = "全程输出很稳，肌肉记忆在线！",
+                badge = "动作稳定 · " + pbTag,
+                detail = "整轮训练的轨迹一致性达到个人最佳的 " + item.pbPct + "%（" + item.metricValue + "），前后半程手感保持得很连贯！"
             };
         }
 
@@ -1440,32 +1537,202 @@ namespace AimTrace
             };
         }
 
-        private static void BuildRecommendedDrills(ReportData r, List<ScoreItem> items)
+        private static void BuildTargetedDrillPlan(
+            ReportData r,
+            List<ScoreItem> items,
+            double revRate,
+            double lateRate,
+            double curveRate,
+            double clickTwitchRate)
         {
-            var drills = new List<DrillRecommendation>();
-            var rankedWeak = items.OrderBy(x => x.score).ToList();
-            var addedKeys = new HashSet<string>();
+            var scoreMap = new Dictionary<string, ScoreItem>();
+            foreach (var it in items) scoreMap[it.key] = it;
 
-            // Always pick top 3 weaknesses first, plus 1 complementary drill
-            foreach (var it in rankedWeak)
+            // Diagnose concrete, ranked root causes (cause -> specific target archetype, ZERO generic filler!)
+            var candidates = new List<Tuple<double, string, DrillRecommendation>>();
+            double medDur = r.medianDurationMs.HasValue ? r.medianDurationMs.Value : 380.0;
+            double medEff = r.medianEfficiency.HasValue ? r.medianEfficiency.Value : 0.90;
+
+            // Cause 1: 平滑跟枪不够 / 速度尖峰 -> 强针对性：长 TTK 恒速移动靶
+            var itSmooth = scoreMap["smoothness"];
+            double pSmooth = (84.0 - itSmooth.score) + (r.styleKey == "tracking" ? 18.0 : 0.0) + r.spikeRate * 80.0;
+            candidates.Add(Tuple.Create(pSmooth, "smooth_tracking", new DrillRecommendation
             {
-                if (drills.Count >= 4) break;
-                if (addedKeys.Contains(it.key)) continue;
-                addedKeys.Add(it.key);
-                drills.Add(CreateDrillFor(it, r));
+                focusKey = "smoothness",
+                focusTag = "平滑跟枪不足 → 练长 TTK 移动靶",
+                targetType = "长 TTK 恒速移动靶（持续追踪）",
+                diagnosisChain = "检测到连续移动平滑度为 " + itSmooth.pbPct + "%（相对个人最佳）/ 平滑指数 " + itSmooth.score + "，存在加速-急刹波动 → 必须通过「长血条恒速移动靶」强迫前臂持续匀速滑行，消除手腕阶梯式抖动。",
+                kovaaksName = "Smoothbot Voltaic Easy / Centering II 180 no strafes",
+                aimlabsName = "Smoothsphere / VT Smoothbot",
+                category = "长 TTK 移动靶 · Smooth Tracking",
+                difficulty = "强针对性",
+                duration = "6 分钟（6 轮）",
+                ttkTag = "适合长 TTK 玩家（持续跟枪 · Apex/OW2）",
+                valorantSens800 = "800 × 0.41 ~ 0.68",
+                apexSens800 = "800 × 1.30 ~ 2.16",
+                cm360Range = "24 ~ 40 cm/360°",
+                reason = "长血条移动靶不靠单发蒙中，能最直接地把“手部发紧、一顿一顿追目标”的问题练平。",
+                method = "降低握鼠力度 30%，眼睛死盯目标移动边缘而不是准星，用前臂像画笔一样匀速跟住目标。"
+            }));
+
+            // Cause 2: 动作稳定性不够 / 后半程波动 -> 强针对性：纯静态固定靶固化肌肉记忆
+            var itConsist = scoreMap["consistency"];
+            double pConsist = (84.0 - itConsist.score) + Math.Max(0.0, -r.fatigueDriftPct) * 3.0 + Math.Max(0.0, r.consistencyIqr - 0.08) * 90.0;
+            candidates.Add(Tuple.Create(pConsist, "static_stability", new DrillRecommendation
+            {
+                focusKey = "consistency",
+                focusTag = "稳定性不足 → 练纯静态固定靶",
+                targetType = "纯静态固定靶（固化肌肉记忆）",
+                diagnosisChain = "检测到动作稳定性为个人最佳的 " + itConsist.pbPct + "%（离散度 IQR " + (r.consistencyIqr * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%，" + itConsist.metricValue + "）→ 必须回到「纯静态固定靶」剥离目标移动干扰，用固定节拍反复打磨可复制的发力模板。",
+                kovaaksName = "1wall6targets small / 1w4ts Voltaic",
+                aimlabsName = "Sixshot Ultimate / VT 1w4ts",
+                category = "纯静态靶 · Static Stability",
+                difficulty = "强针对性",
+                duration = "6 分钟（6 轮）",
+                ttkTag = "适合短 TTK 玩家（静态稳健基石 · 瓦/CS2）",
+                valorantSens800 = "800 × 0.28 ~ 0.47",
+                apexSens800 = "800 × 0.90 ~ 1.48",
+                cm360Range = "35 ~ 58 cm/360°",
+                reason = "靶子完全静止，能把你的注意力 100% 集中在「每一发用相同速度、相同松弛度走直线」上，最适合修复波动与后半程掉状态。",
+                method = "不追求极限抢分，把命中率稳在 93%+，每打 2 轮松开鼠标甩手腕 15 秒，追求后半程比前半程更稳。"
+            }));
+
+            // Cause 3: 甩枪偏慢 / 启动犹豫 -> 强针对性：随机闪烁/突发出现小球（限时消失靶）
+            var itTempo = scoreMap["tempo"];
+            double pTempo = (84.0 - itTempo.score) + Math.Max(0.0, medDur - 360.0) * 0.08;
+            candidates.Add(Tuple.Create(pTempo, "reflex_flick", new DrillRecommendation
+            {
+                focusKey = "tempo",
+                focusTag = "甩枪爆发偏慢 → 练闪烁突发小球",
+                targetType = "随机闪烁出现小球（限时消失甩枪靶）",
+                diagnosisChain = "检测到单次移动到点击中位数 " + Math.Round(medDur) + " ms（相对个人最佳 " + itTempo.pbPct + "%），初段启动或确认偏保守 → 必须练「随机闪烁、极短时间消失的小球」，逼出瞬间甩枪爆发与果断开火反射！",
+                kovaaksName = "Reflex Flick - Fair / Reflex Micro++ Flick",
+                aimlabsName = "Microflex / Spidershot Speed",
+                category = "闪烁突发靶 · Reflex Flick",
+                difficulty = "强针对性",
+                duration = "5 分钟（5 轮）",
+                ttkTag = "适合短~中 TTK 玩家（瞬间爆发甩枪）",
+                valorantSens800 = "800 × 0.36 ~ 0.58",
+                apexSens800 = "800 × 1.15 ~ 1.86",
+                cm360Range = "28 ~ 45 cm/360°",
+                reason = "普通静态靶容易养成“慢吞吞挪过去再瞄半天”的惰性，闪烁限时消失的小球会强迫你在 300ms 内完成识别→大甩→开火。",
+                method = "看到小球闪现的第一瞬间大臂/手腕果断弹出，初段提速 20%，一贴合就开火绝不犹豫。"
+            }));
+
+            // Cause 4: 点击瞬时压抖 / 按键带偏 -> 强针对性：极小像素头静态点射靶
+            var itMicro = scoreMap["micro"];
+            if (clickTwitchRate >= 0.16)
+            {
+                double pTwitch = (85.0 - itMicro.score) + clickTwitchRate * 75.0;
+                candidates.Add(Tuple.Create(pTwitch, "click_precision", new DrillRecommendation
+                {
+                    focusKey = "micro",
+                    focusTag = "点按瞬时偏移 → 练极小像素头点射",
+                    targetType = "超小像素头静态点射靶（点击稳态）",
+                    diagnosisChain = "检测到按下左键前后 28ms 内有 " + (clickTwitchRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 的点击存在瞬时压抖偏移 → 必须练「超小像素头静态靶」，只要食指用力砸键带偏 2 像素就会空枪，专治开火抖鼠！",
+                    kovaaksName = "1wall6targets extra small / VT Floating Heads 400%",
+                    aimlabsName = "Microshot Precision / Sixshot Ultimate",
+                    category = "超小精准靶 · Click Stability",
+                    difficulty = "强针对性",
+                    duration = "5~6 分钟（5 轮）",
+                    ttkTag = "适合短 TTK 玩家（极致微调爆头 · 瓦/CS2）",
+                    valorantSens800 = "800 × 0.28 ~ 0.43",
+                    apexSens800 = "800 × 0.90 ~ 1.37",
+                    cm360Range = "38 ~ 58 cm/360°",
+                    reason = "超小靶位对“按下左键瞬间鼠标绝对不动”要求极高，是最快剥离「食指点击发力」与「手掌握鼠张力」的专项练法。",
+                    method = "刻意把拇指和无名指松到 30% 轻握，准星停在小球中心后只用食指指肚轻轻点下，感受鼠标纹丝不动。"
+                }));
             }
 
-            r.recommendedDrills = drills;
+            // Cause 5: 末段 50ms 急点 / 边甩边点 -> 强针对性：移动中小球确认点射（Pasu）
+            if (lateRate >= 0.06)
+            {
+                double pLate = 20.0 + lateRate * 180.0;
+                candidates.Add(Tuple.Create(pLate, "dynamic_confirm", new DrillRecommendation
+                {
+                    focusKey = "micro",
+                    focusTag = "边甩边点 → 练移动中小球确认点射",
+                    targetType = "移动小球动态点射靶（视觉确认开火）",
+                    diagnosisChain = "检测到 " + (lateRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "% 的长距离拉枪在点击前 50ms 仍在高速移动 → 必须练「移动小球动态点射（Pasu）」，无法靠蒙点命中，强迫眼睛确认贴合再开火！",
+                    kovaaksName = "1wall5targets_pasu Reload / Pasu Voltaic Easy",
+                    aimlabsName = "VT Pasu / Pentakill",
+                    category = "动态确认靶 · Dynamic Clicking",
+                    difficulty = "强针对性",
+                    duration = "5 分钟（5 轮）",
+                    ttkTag = "适合中~短 TTK 玩家（动态确认点射）",
+                    valorantSens800 = "800 × 0.34 ~ 0.54",
+                    apexSens800 = "800 × 1.08 ~ 1.73",
+                    cm360Range = "30 ~ 48 cm/360°",
+                    reason = "移动小球会严厉惩罚“盲甩提前开火”，逼出「短跟半拍 → 视觉确认重合 → 点击」的顶级点射习惯。",
+                    method = "绝不追着球乱点！先轻跟目标轨迹 50ms 确认准星在球内再轻点，命中率压在 80%+。"
+                }));
+            }
 
-            // Build personalized 20-minute routine
+            // Cause 6: 明显过冲 / 重度甩飞 -> 强针对性：Pokeball 急停防过冲靶
+            var itStop = scoreMap["stopping"];
+            double pStop = (83.0 - itStop.score) + revRate * 140.0;
+            candidates.Add(Tuple.Create(pStop, "pokeball_stop", new DrillRecommendation
+            {
+                focusKey = "stopping",
+                focusTag = "大幅过冲回拉 → 练 Pokeball 急停靶",
+                targetType = "Pokeball 急停防过冲靶（碰靶即爆）",
+                diagnosisChain = "检测到超过靶距 14% 的明显过冲占 " + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%（重度甩飞 " + r.severeOvershootShots + " 次）→ 必须练「Pokeball 急停小球」，长按左键滑过即爆但甩飞会明显拖慢节奏，专练提前半拍刹车！",
+                kovaaksName = "Pokeball Frenzy Auto Small / Pokeball 1w4ts",
+                aimlabsName = "Sixshot Ultimate（欠冲练法） / VT 1w4ts",
+                category = "急停防过冲 · Pokeball Stopping",
+                difficulty = "强针对性",
+                duration = "6 分钟（6 轮）",
+                ttkTag = "适合短 TTK 玩家（爆发急停 · 瓦/CS2）",
+                valorantSens800 = "800 × 0.30 ~ 0.47",
+                apexSens800 = "800 × 0.94 ~ 1.48",
+                cm360Range = "35 ~ 55 cm/360°",
+                reason = "Pokeball 模式去掉了点击时机干扰，让你把 100% 精力用来练「大甩在目标前 95% 柔和刹停，绝不大幅甩飞」。",
+                method = "全程练“宁短一毫米再轻推，绝不甩过头再往回拽”，允许正常的微小二次微调，彻底消灭重度过冲。"
+            }));
+
+            // Cause 7: 拉枪画弧 / 直线度偏低 -> 强针对性：宽幅多点直线静态靶
+            var itStraight = scoreMap["straightness"];
+            double pStraight = (82.0 - itStraight.score) + curveRate * 70.0;
+            candidates.Add(Tuple.Create(pStraight, "wide_straight", new DrillRecommendation
+            {
+                focusKey = "straightness",
+                focusTag = "拉枪偏弧 → 练宽幅直线静态靶",
+                targetType = "宽幅大间距水平/斜向静态靶",
+                diagnosisChain = "检测到路径直度中位数 " + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%（弧线偏移 " + r.curvedShots + " 次）→ 必须练「宽幅大间距静态靶（ww3t/ww4t）」，把单纯手腕画圆弧的毛病暴露出来并用前臂拉直！",
+                kovaaksName = "ww3t Voltaic / ww4t Voltaic",
+                aimlabsName = "VT ww3t / Gridshot Precision",
+                category = "宽幅直线靶 · Wide-Wall Straight",
+                difficulty = "强针对性",
+                duration = "5~6 分钟（5 轮）",
+                ttkTag = "适合短~中 TTK 玩家（大角度直线拉枪）",
+                valorantSens800 = "800 × 0.34 ~ 0.54",
+                apexSens800 = "800 × 1.08 ~ 1.73",
+                cm360Range = "30 ~ 48 cm/360°",
+                reason = "超宽水平分布能强制大臂与前臂共同平移，是最快拉直弹道、消除“香蕉弧线”的经典场景。",
+                method = "眼睛先锁定下一靶位再起手，让前臂沿桌面水平直线推过去，不要把腕骨死钉在一点上硬甩扇形。"
+            }));
+
+            // Pick top 4 highest-priority genuine prescriptions (no duplicate focus tags)
+            var chosen = new List<DrillRecommendation>();
+            var usedIds = new HashSet<string>();
+            foreach (var c in candidates.OrderByDescending(x => x.Item1))
+            {
+                if (chosen.Count >= 4) break;
+                if (usedIds.Contains(c.Item2)) continue;
+                usedIds.Add(c.Item2);
+                chosen.Add(c.Item3);
+            }
+            r.recommendedDrills = chosen;
+
+            // Build personalized 20-minute routine directly matching the top 3 diagnosed prescriptions!
             var routine = new List<RoutineStep>();
-            var w1 = drills[0];
-            var w2 = drills.Count > 1 ? drills[1] : drills[0];
-            var w3 = drills.Count > 2 ? drills[2] : drills[0];
+            var w1 = chosen[0];
+            var w2 = chosen.Count > 1 ? chosen[1] : chosen[0];
+            var w3 = chosen.Count > 2 ? chosen[2] : chosen[0];
 
             routine.Add(new RoutineStep
             {
-                phase = "阶段 1 · 激活热身",
+                phase = "阶段 1 · 轻握激活热身",
                 minutes = "4 分钟",
                 kovaaks = "Centering I 180 no strafes",
                 aimlabs = "Smoothsphere / VT Centering",
@@ -1473,144 +1740,66 @@ namespace AimTrace
             });
             routine.Add(new RoutineStep
             {
-                phase = "阶段 2 · 核心短板攻坚",
+                phase = "阶段 2 · 头号痛点专项攻坚",
                 minutes = "8 分钟",
                 kovaaks = w1.kovaaksName,
                 aimlabs = w1.aimlabsName,
-                focus = "重点攻克【" + w1.focusTag + "】：" + w1.method
+                focus = "专攻【" + w1.focusTag + "】：" + w1.method
             });
             routine.Add(new RoutineStep
             {
-                phase = "阶段 3 · 次要短板补强",
+                phase = "阶段 3 · 次要短板精准补强",
                 minutes = "5 分钟",
                 kovaaks = w2.kovaaksName,
                 aimlabs = w2.aimlabsName,
-                focus = "强化【" + w2.focusTag + "】，把上一阶段的感觉迁移到新场景中。"
+                focus = "专攻【" + w2.focusTag + "】：" + w2.method
             });
             routine.Add(new RoutineStep
             {
-                phase = "阶段 4 · 实战节奏巩固",
+                phase = "阶段 4 · 巩固并冲击新 100% 基准",
                 minutes = "3 分钟",
                 kovaaks = w3.kovaaksName,
                 aimlabs = w3.aimlabsName,
-                focus = "以实战心态打完最后 3 轮，退出游戏用 AimTrace 对比复盘！"
+                focus = "用实战节奏打完最后 3 轮，退出游戏用 AimTrace 看六维雷达是否突破 100% 个人纪录！"
             });
             r.routinePlan = routine;
         }
 
-        private static DrillRecommendation CreateDrillFor(ScoreItem item, ReportData r)
+        private static double GetPbField(PersonalBestRadar pb, string key)
         {
-            if (item.key == "stopping")
-            {
-                return new DrillRecommendation
-                {
-                    focusKey = item.key,
-                    focusTag = "改善明显过冲",
-                    kovaaksName = "Pokeball Frenzy Auto Small / 1w4ts reload",
-                    aimlabsName = "Sixshot Ultimate / VT 1w4ts",
-                    category = "静态急停 · Stopping",
-                    difficulty = "核心推荐",
-                    duration = "6~8 分钟（6~8 轮）",
-                    ttkTag = "适合短 TTK 玩家（爆发定位 · 瓦/CS2）",
-                    valorantSens800 = "800 × 0.30 ~ 0.47",
-                    apexSens800 = "800 × 0.94 ~ 1.48",
-                    cm360Range = "35 ~ 55 cm/360°",
-                    reason = "你的急停控枪评分 " + item.score + " 分（" + item.metricValue + "），Pokeball 与小目标点射能最直接地惩罚超过 14% 的大幅过冲，强迫大脑学会提前减速刹停。",
-                    method = "全程练习「初段快甩到 95% + 极轻微调补齐」，允许正常的微小二次定位，重点消灭大幅甩飞回拽。"
-                };
-            }
-            if (item.key == "straightness")
-            {
-                return new DrillRecommendation
-                {
-                    focusKey = item.key,
-                    focusTag = "拉直甩枪路径",
-                    kovaaksName = "Pokeball 1w4ts / ww3t Voltaic",
-                    aimlabsName = "Gridshot Precision / VT ww3t",
-                    category = "弹道效率 · Straightness",
-                    difficulty = "核心推荐",
-                    duration = "5~6 分钟（5 轮）",
-                    ttkTag = "适合短~中 TTK 玩家（大角度直线拉枪）",
-                    valorantSens800 = "800 × 0.34 ~ 0.54",
-                    apexSens800 = "800 × 1.08 ~ 1.73",
-                    cm360Range = "30 ~ 48 cm/360°",
-                    reason = "你的路径直度评分 " + item.score + " 分（" + item.metricValue + "），大间距水平与斜向靶位能有效矫正画弧习惯。",
-                    method = "长按或点射拉枪时眼睛先锁定下一靶位，用前臂带动沿两点最短直线推进，避免只靠手腕画圆弧。"
-                };
-            }
-            if (item.key == "micro")
-            {
-                return new DrillRecommendation
-                {
-                    focusKey = item.key,
-                    focusTag = "强化微调定准",
-                    kovaaksName = "1wall6targets small / VT Floating Heads 400%",
-                    aimlabsName = "Microshot Precision / Sixshot Ultimate",
-                    category = "终段微调 · Micro-Adjust",
-                    difficulty = "精度进阶",
-                    duration = "5~6 分钟（5 轮）",
-                    ttkTag = "适合短 TTK 玩家（极致微调爆头 · 瓦/CS2）",
-                    valorantSens800 = "800 × 0.28 ~ 0.43",
-                    apexSens800 = "800 × 0.90 ~ 1.37",
-                    cm360Range = "38 ~ 58 cm/360°",
-                    reason = "你的微调定准评分 " + item.score + " 分（" + item.metricValue + "），极小靶位要求必须完全停稳且点击不压抖才能命中，专治点按偏移与边甩边点。",
-                    method = "目标命中率保持在 92% 以上，刻意轻握鼠标，感受准星停在靶心一瞬间再独立用食指轻点的清脆节奏。"
-                };
-            }
-            if (item.key == "tempo")
-            {
-                return new DrillRecommendation
-                {
-                    focusKey = item.key,
-                    focusTag = "提升甩枪节奏",
-                    kovaaksName = "1w4ts Voltaic / Tile Frenzy 180 Strafing",
-                    aimlabsName = "Spidershot Speed / VT 1w4ts",
-                    category = "爆发节奏 · Tempo",
-                    difficulty = "提速进阶",
-                    duration = "5 分钟（5 轮）",
-                    ttkTag = "适合短~中 TTK 玩家（高频快速切靶）",
-                    valorantSens800 = "800 × 0.36 ~ 0.58",
-                    apexSens800 = "800 × 1.15 ~ 1.86",
-                    cm360Range = "28 ~ 45 cm/360°",
-                    reason = "你的甩枪节奏评分 " + item.score + " 分（中位耗时 " + item.metricValue + "），中大体积高频靶位能帮你打破犹豫、拉高初段大甩速度。",
-                    method = "初段拉枪刻意提速 15%~20%，到达目标区后立刻果断微调开火，把每轮节奏打成均匀节拍。"
-                };
-            }
-            if (item.key == "smoothness")
-            {
-                return new DrillRecommendation
-                {
-                    focusKey = item.key,
-                    focusTag = "提升跟枪平滑度",
-                    kovaaksName = "Smoothbot Voltaic / Centering II 180",
-                    aimlabsName = "Smoothsphere / VT Smoothbot",
-                    category = "匀速跟枪 · Smoothness",
-                    difficulty = "手部松弛",
-                    duration = "5~6 分钟（5 轮）",
-                    ttkTag = "适合长 TTK 玩家（持续跟枪 · Apex/OW2）",
-                    valorantSens800 = "800 × 0.41 ~ 0.68",
-                    apexSens800 = "800 × 1.30 ~ 2.16",
-                    cm360Range = "24 ~ 40 cm/360°",
-                    reason = "你的跟枪平滑评分 " + item.score + " 分，恒速大角度跟枪最能消除手腕抽搐与“加速—急刹”尖峰。",
-                    method = "降低握鼠力度，眼睛盯住目标边缘而非准星，用前臂平稳匀速划动，追求速度曲线如丝般顺滑。"
-                };
-            }
-            return new DrillRecommendation
-            {
-                focusKey = item.key,
-                focusTag = "巩固动作稳定性",
-                kovaaksName = "voxTargetSwitch Click / Pasu Voltaic Easy",
-                aimlabsName = "Switchtrack / VT Pasu",
-                category = "综合稳定 · Consistency",
-                difficulty = "综合迁移",
-                duration = "5 分钟（5 轮）",
-                ttkTag = "适合中~长 TTK 玩家（多目标转火与追踪）",
-                valorantSens800 = "800 × 0.37 ~ 0.58",
-                apexSens800 = "800 × 1.18 ~ 1.86",
-                cm360Range = "28 ~ 44 cm/360°",
-                reason = "你的动作稳定评分 " + item.score + " 分，动态切换与追踪结合场景能把单项技巧稳定转化为实战肌肉记忆。",
-                method = "保持均匀呼吸与固定坐姿，每打完 2 轮甩手腕放松 15 秒，力争后半程分数高于前半程。"
-            };
+            if (pb == null) return 0;
+            if (key == "straightness") return pb.straightness;
+            if (key == "stopping") return pb.stopping;
+            if (key == "micro") return pb.micro;
+            if (key == "tempo") return pb.tempo;
+            if (key == "smoothness") return pb.smoothness;
+            return pb.consistency;
+        }
+
+        private static void SetPbField(PersonalBestRadar pb, string key, double val)
+        {
+            if (pb == null) return;
+            if (key == "straightness") pb.straightness = val;
+            else if (key == "stopping") pb.stopping = val;
+            else if (key == "micro") pb.micro = val;
+            else if (key == "tempo") pb.tempo = val;
+            else if (key == "smoothness") pb.smoothness = val;
+            else pb.consistency = val;
+        }
+
+        // Smooth realistic mapping from composite mechanical quality (25..95) -> Global Top X% (1%..92%, lower = better)
+        // Beginners (raw 40..50) -> Top 72%..84%; Average (55..65) -> Top 42%..64%; Solid (68..75) -> Top 20%..36%; Elite (82+) -> Top 3%..12%
+        public static int ComputeGlobalTopPercentile(int rawComposite)
+        {
+            if (rawComposite <= 0) return 0;
+            double pct;
+            if (rawComposite >= 88) pct = 1.0 + (95.0 - Math.Min(95.0, rawComposite)) * 0.45;
+            else if (rawComposite >= 78) pct = 5.0 + (88.0 - rawComposite) * 1.1;
+            else if (rawComposite >= 68) pct = 16.0 + (78.0 - rawComposite) * 1.9;
+            else if (rawComposite >= 56) pct = 35.0 + (68.0 - rawComposite) * 2.3;
+            else if (rawComposite >= 42) pct = 63.0 + (56.0 - rawComposite) * 1.65;
+            else pct = 86.0 + (42.0 - Math.Max(26.0, rawComposite)) * 0.5;
+            return (int)Math.Round(Clamp(pct, 1.0, 95.0));
         }
 
         private static TensionAnalysis AnalyzeHandTension(List<Sample> samples, ReportData r, List<ClickTrace> allClicks, long maxTimeUs)
@@ -1963,7 +2152,8 @@ namespace AimTrace
                     var bestHist = sa.history.Where(h => h.cm360 > 0).OrderByDescending(h => h.overallScore).FirstOrDefault();
                     if (bestHist != null && cm360 > 0 && Math.Abs(bestHist.cm360 - cm360) >= 2.0 && bestHist.overallScore > r.overallScore + 2)
                     {
-                        sa.reasons.Add("结合你的历史记录，此前在 " + bestHist.cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 附近曾打出更高综合分（" + bestHist.overallScore + " 分），可作为回测参考基准。");
+                        string histRank = bestHist.topPercentile > 0 ? ("全网前 " + bestHist.topPercentile + "%") : ("全网前 " + ComputeGlobalTopPercentile(bestHist.overallScore) + "%");
+                        sa.reasons.Add("结合你的历史记录，此前在 " + bestHist.cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 附近曾打出更佳状态（" + histRank + "），可作为回测参考基准。");
                     }
                 }
 
@@ -2019,16 +2209,6 @@ namespace AimTrace
             }
 
             return sa;
-        }
-
-        private static string GradeOf(int score)
-        {
-            if (score >= 92) return "S+";
-            if (score >= 85) return "S";
-            if (score >= 77) return "A";
-            if (score >= 67) return "B";
-            if (score >= 57) return "C";
-            return "D";
         }
 
         private static double Length(double x, double y)

@@ -21,6 +21,7 @@ namespace AimTrace
         private readonly string sensFile;
         private readonly string historyFile;
         private readonly string projectHistoryFile;
+        private readonly string pbRadarFile;
         public readonly string Spool;
         public readonly string SummaryFile;
         public string ReportFolder { get; private set; }
@@ -38,6 +39,7 @@ namespace AimTrace
             sensFile = Path.Combine(appDir, "sens-config.json");
             historyFile = Path.Combine(appDir, "sens-history.json");
             projectHistoryFile = Path.Combine(appDir, "project-history.json");
+            pbRadarFile = Path.Combine(appDir, "pb-radar.json");
             Spool = Path.Combine(appDir, "Pending");
             SummaryFile = Path.Combine(appDir, "latest-summary.json");
             Directory.CreateDirectory(Spool);
@@ -179,6 +181,30 @@ namespace AimTrace
             catch { }
         }
 
+        public PersonalBestRadar LoadPersonalBestRadar()
+        {
+            try
+            {
+                if (!File.Exists(pbRadarFile)) return null;
+                string json = File.ReadAllText(pbRadarFile, Encoding.UTF8);
+                var js = new JavaScriptSerializer();
+                return js.Deserialize<PersonalBestRadar>(json);
+            }
+            catch { return null; }
+        }
+
+        public void SavePersonalBestRadar(PersonalBestRadar pb)
+        {
+            if (pb == null) return;
+            try
+            {
+                var js = new JavaScriptSerializer();
+                string json = js.Serialize(pb);
+                TraceFiles.AtomicWrite(pbRadarFile, path => File.WriteAllText(path, json, Encoding.UTF8));
+            }
+            catch { }
+        }
+
         public void SelectGrip(string gripKey)
         {
             if (string.IsNullOrWhiteSpace(gripKey)) return;
@@ -260,14 +286,26 @@ namespace AimTrace
         }
     }
 
+    public sealed class PersonalBestRadar
+    {
+        public double straightness { get; set; }
+        public double stopping { get; set; }
+        public double micro { get; set; }
+        public double tempo { get; set; }
+        public double smoothness { get; set; }
+        public double consistency { get; set; }
+        public int sessionsCount { get; set; }
+        public string updatedAt { get; set; }
+    }
+
     public sealed class LatestSummary
     {
         public string source { get; set; }
         public string recordedAt { get; set; }
         public string reportPath { get; set; }
         public string styleLabel { get; set; }
+        public int topPercentile { get; set; }   // e.g. 26 => "前 26%"
         public int overallScore { get; set; }
-        public string grade { get; set; }
         public int clicks { get; set; }
         public double durationSec { get; set; }
         public string topStrength { get; set; }
@@ -490,7 +528,9 @@ namespace AimTrace
             var sensProf = ResolveProfileForSource(settings, sourceLabel);
             var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
             var projHist = settings != null ? settings.LoadProjectHistory() : new Dictionary<string, ProjectHistoryRecord>();
+            var prevPb = settings != null ? settings.LoadPersonalBestRadar() : null;
             List<ProjectHistoryRecord> updatedProj;
+            PersonalBestRadar nextPb;
 
             reportData = TraceAnalysis.Build(
                 TraceFiles.ReadCsv(pending),
@@ -502,7 +542,9 @@ namespace AimTrace
                 history,
                 recordedAt,
                 projHist,
-                out updatedProj);
+                prevPb,
+                out updatedProj,
+                out nextPb);
 
             if (settings != null && reportData.samples >= 25)
             {
@@ -512,6 +554,7 @@ namespace AimTrace
                     reportData.sensitivity.history = settings.LoadSensHistory();
                 }
                 settings.SaveProjectHistory(updatedProj);
+                if (nextPb != null) settings.SavePersonalBestRadar(nextPb);
             }
 
             TraceFiles.CopyCsv(pending, csvDest);
@@ -549,7 +592,9 @@ namespace AimTrace
             var sensProf = ResolveProfileForSource(settings, sourceLabel);
             var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
             var projHist = settings != null ? settings.LoadProjectHistory() : new Dictionary<string, ProjectHistoryRecord>();
+            var prevPb = settings != null ? settings.LoadPersonalBestRadar() : null;
             List<ProjectHistoryRecord> updatedProj;
+            PersonalBestRadar nextPb;
 
             reportData = TraceAnalysis.Build(
                 TraceFiles.ReadCsv(csv),
@@ -561,7 +606,9 @@ namespace AimTrace
                 history,
                 parsedStart,
                 projHist,
-                out updatedProj);
+                prevPb,
+                out updatedProj,
+                out nextPb);
 
             if (settings != null && reportData.samples >= 25)
             {
@@ -571,6 +618,7 @@ namespace AimTrace
                     reportData.sensitivity.history = settings.LoadSensHistory();
                 }
                 settings.SaveProjectHistory(updatedProj);
+                if (nextPb != null) settings.SavePersonalBestRadar(nextPb);
             }
 
             TraceFiles.WriteHtml(htmlDest, reportData);
@@ -596,6 +644,7 @@ namespace AimTrace
                 scale = r.sensitivity.scale,
                 cm360 = r.sensitivity.currentCm360,
                 overallScore = r.overallScore,
+                topPercentile = r.topPercentile,
                 straightnessPct = r.medianEfficiency.HasValue ? Math.Round(r.medianEfficiency.Value * 100.0, 1) : 0.0,
                 overshootPct = revPct,
                 tensionIndex = r.tension != null ? r.tension.index : 0,

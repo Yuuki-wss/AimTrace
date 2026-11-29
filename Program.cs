@@ -22,7 +22,7 @@ namespace AimTrace
                     ReportData data;
                     var tmpSettings = new MonitorSettings();
                     string html = Reports.Import(csv, outDir, tmpSettings, out data);
-                    Console.WriteLine("OK|" + html + "|" + data.overallScore + "|" + data.overallGrade + "|" + data.styleLabel);
+                    Console.WriteLine("OK|" + html + "|Top" + data.topPercentile + "%|" + data.styleLabel);
                     return 0;
                 }
                 catch (Exception ex)
