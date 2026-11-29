@@ -411,14 +411,10 @@ namespace AimTrace
                     e.Graphics.DrawArc(arcPen, rect, -90f, sweep);
                 }
 
-                using (var lblFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold))
-                using (var numFont = new Font("Segoe UI", 14.5f, FontStyle.Bold))
+                using (var numFont = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold))
                 {
-                    TextRenderer.DrawText(e.Graphics, "全网估算", lblFont,
-                        new Rectangle(0, 17, Width, 18), Theme.TextMuted,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                     TextRenderer.DrawText(e.Graphics, "前" + TopPercentile + "%", numFont,
-                        new Rectangle(0, 36, Width, 34), accent,
+                        new Rectangle(0, 0, Width, Height), accent,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
             }
