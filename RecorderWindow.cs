@@ -547,7 +547,7 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.5 · 中途即时出报告（不中断录制）· 全网前 X% · PB 100% 雷达",
+                Text = "AimTrace v2.6 · 点击/跟枪双模式独立六维 · 即时出报告 · 最佳项目前 X%",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,

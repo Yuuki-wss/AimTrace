@@ -49,6 +49,8 @@ namespace AimTrace
         public int aimScore { get; set; }           // AimTrace 0-100 score
         public double? inGameScore { get; set; }    // KovaaK's official Score if matched
         public double? accuracyPct { get; set; }    // KovaaK's Hit/(Hit+Miss)*100 if matched
+        public bool isTrackingRound { get; set; }   // True for Controlsphere / Smoothbot / continuous tracking
+        public double smoothnessIndex { get; set; } // Continuous velocity smoothness for tracking rounds
         public double primaryScore { get; set; }    // inGameScore ?? aimScore
         public double straightnessPct { get; set; }
         public double sigOvershootPct { get; set; }
@@ -347,24 +349,42 @@ namespace AimTrace
 
                 // Compare Best vs Worst trajectory kinematics & hand tension
                 var diffs = new List<string>();
-                double effDiff = best.straightnessPct - worst.straightnessPct;
-                double ovDiff = worst.sigOvershootPct - best.sigOvershootPct;
                 double tenDiff = worst.tensionIndex - best.tensionIndex;
-                double durDiff = worst.medianDurMs - best.medianDurMs;
-                double twDiff = worst.clickTwitchPct - best.clickTwitchPct;
+                if (best.isTrackingRound)
+                {
+                    double smDiff = best.smoothnessIndex - worst.smoothnessIndex;
+                    double accDiff = (best.accuracyPct.HasValue && worst.accuracyPct.HasValue) ? (best.accuracyPct.Value - worst.accuracyPct.Value) : 0.0;
+                    if (accDiff >= 2.0)
+                        diffs.Add("跟枪命中率从 " + worst.accuracyPct.Value.ToString("0.0", CultureInfo.InvariantCulture) + "% 提升至 " + best.accuracyPct.Value.ToString("0.0", CultureInfo.InvariantCulture) + "%（贴合目标时间显著更长）");
+                    if (smDiff >= 1.5)
+                        diffs.Add("连续追踪平滑指数从 " + worst.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) + " 提升至 " + best.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) + "（滑行更丝滑）");
+                    if (tenDiff >= 4)
+                        diffs.Add("手部紧张度从 " + worst.tensionIndex + " 降到了 " + best.tensionIndex + "（手指更放松、不卡垫）");
 
-                if (effDiff >= 1.2)
-                    diffs.Add("路径直度从 " + worst.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "% 提升至 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（拉枪更走直线）");
-                if (ovDiff >= 2.0)
-                    diffs.Add("有效过冲率从 " + worst.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "% 压低至 " + best.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（刹车明显更稳）");
-                if (durDiff >= 20.0)
-                    diffs.Add("单次定位节奏加快了约 " + Math.Round(durDiff) + " ms（从 " + Math.Round(worst.medianDurMs) + " ms → " + Math.Round(best.medianDurMs) + " ms）");
-                if (twDiff >= 3.5)
-                    diffs.Add("点击瞬时压抖减少了 " + twDiff.ToString("0.0", CultureInfo.InvariantCulture) + "%（开火瞬间更干净）");
+                    pc.trajectoryAnalysis = diffs.Count > 0
+                        ? "对比你的跟枪最高分轮（第 " + best.roundIndex + " 轮）与最低分轮（第 " + worst.roundIndex + " 轮）：巅峰状态时 " + string.Join("；", diffs) + "。"
+                        : "你的 " + rounds.Count + " 轮跟枪平滑度非常接近（平滑指数 " + best.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) + " vs " + worst.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) + "），第 " + best.roundIndex + " 轮在目标变向预读与贴合节奏上更胜一筹。";
+                }
+                else
+                {
+                    double effDiff = best.straightnessPct - worst.straightnessPct;
+                    double ovDiff = worst.sigOvershootPct - best.sigOvershootPct;
+                    double durDiff = worst.medianDurMs - best.medianDurMs;
+                    double twDiff = worst.clickTwitchPct - best.clickTwitchPct;
 
-                pc.trajectoryAnalysis = diffs.Count > 0
-                    ? "对比你的最高分轮（第 " + best.roundIndex + " 轮）与最低分轮（第 " + worst.roundIndex + " 轮）：巅峰状态时 " + string.Join("；", diffs) + "。"
-                    : "你的 " + rounds.Count + " 轮发挥非常接近（直度 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "% vs " + worst.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%），属于稳定性很高的输出，第 " + best.roundIndex + " 轮在整体衔接流畅度上略胜一筹。";
+                    if (effDiff >= 1.2)
+                        diffs.Add("路径直度从 " + worst.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "% 提升至 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（拉枪更走直线）");
+                    if (ovDiff >= 2.0)
+                        diffs.Add("有效过冲率从 " + worst.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "% 压低至 " + best.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（刹车明显更稳）");
+                    if (durDiff >= 20.0)
+                        diffs.Add("单次定位节奏加快了约 " + Math.Round(durDiff) + " ms（从 " + Math.Round(worst.medianDurMs) + " ms → " + Math.Round(best.medianDurMs) + " ms）");
+                    if (twDiff >= 3.5)
+                        diffs.Add("点击瞬时压抖减少了 " + twDiff.ToString("0.0", CultureInfo.InvariantCulture) + "%（开火瞬间更干净）");
+
+                    pc.trajectoryAnalysis = diffs.Count > 0
+                        ? "对比你的最高分轮（第 " + best.roundIndex + " 轮）与最低分轮（第 " + worst.roundIndex + " 轮）：巅峰状态时 " + string.Join("；", diffs) + "。"
+                        : "你的 " + rounds.Count + " 轮发挥非常接近（直度 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "% vs " + worst.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%），属于稳定性很高的输出，第 " + best.roundIndex + " 轮在整体衔接流畅度上略胜一筹。";
+                }
 
                 if (tenDiff >= 5)
                 {
@@ -374,7 +394,7 @@ namespace AimTrace
                 else if (tenDiff <= -5)
                 {
                     pc.habitComparison = "有趣的是，你在第 " + best.roundIndex + " 轮（最高分）专注度更高、发力更果断（紧张指数 " + best.tensionIndex + " vs 第 " + worst.roundIndex + " 轮的 " + worst.tensionIndex +
-                        "），说明适度唤醒手部张力能提升爆发节奏，但注意别超过 55 警戒线。";
+                        "），说明适度唤醒手部张力能提升反应速度，但注意别超过 55 警戒线。";
                 }
                 else
                 {
@@ -384,10 +404,18 @@ namespace AimTrace
                 // Good habits worth keeping
                 if (best.tensionIndex <= 38)
                     pc.keepHabits.Add("【保留好习惯 · 轻握松弛感】第 " + best.roundIndex + " 轮手部紧张度仅 " + best.tensionIndex + "，手指和虎口非常放松，下次开练前先找回这轮轻握鼠标的手感！");
-                if (best.straightnessPct >= 90.0)
-                    pc.keepHabits.Add("【保留好习惯 · 直线拉枪底子】巅峰轮路径直度达到 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%，大臂/手腕发力方向很正，继续坚持“眼先锁定目标、再直线推过去”。");
-                if (best.sigOvershootPct <= 9.0)
-                    pc.keepHabits.Add("【保留好习惯 · 干脆急停】巅峰轮真正的大幅过冲仅 " + best.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（其余多为正常二次微调），继续保持提前半拍减速的节奏。");
+                if (best.isTrackingRound)
+                {
+                    if (best.smoothnessIndex >= 82.0)
+                        pc.keepHabits.Add("【保留好习惯 · 丝滑前臂匀速】巅峰轮连续平滑指数达到 " + best.smoothnessIndex.ToString("0.0", CultureInfo.InvariantCulture) + "，继续保持眼睛锁死目标本体、用前臂匀速滑行的手感！");
+                }
+                else
+                {
+                    if (best.straightnessPct >= 90.0)
+                        pc.keepHabits.Add("【保留好习惯 · 直线拉枪底子】巅峰轮路径直度达到 " + best.straightnessPct.ToString("0.0", CultureInfo.InvariantCulture) + "%，大臂/手腕发力方向很正，继续坚持“眼先锁定目标、再直线推过去”。");
+                    if (best.sigOvershootPct <= 9.0)
+                        pc.keepHabits.Add("【保留好习惯 · 干脆急停】巅峰轮真正的大幅过冲仅 " + best.sigOvershootPct.ToString("0.0", CultureInfo.InvariantCulture) + "%（其余多为正常二次微调），继续保持提前半拍减速的节奏。");
+                }
                 if (pc.keepHabits.Count < 2)
                     pc.keepHabits.Add("【保留好习惯 · 可复制的巅峰模板】把第 " + best.roundIndex + " 轮的坐姿、手腕支点位置和呼吸节拍固定下来，尽量让每一轮都贴近这轮的出手流畅度。");
             }

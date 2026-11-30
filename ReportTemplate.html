@@ -562,9 +562,9 @@
         <p id="heroDesc" class="hero-desc"></p>
         <div class="kpi-mini">
           <div class="kpi-box"><small>录制时长</small><strong id="kpiDuration">--</strong></div>
-          <div class="kpi-box"><small>有效定位 / 点击</small><strong id="kpiClicks">--</strong></div>
-          <div class="kpi-box"><small>路径直度中位数</small><strong id="kpiEff">--</strong></div>
-          <div class="kpi-box"><small>移动到点击 · 中位数</small><strong id="kpiDur">--</strong></div>
+          <div class="kpi-box"><small id="kpiClicksLbl">有效定位 / 点击</small><strong id="kpiClicks">--</strong></div>
+          <div class="kpi-box"><small id="kpiEffLbl">路径直度中位数</small><strong id="kpiEff">--</strong></div>
+          <div class="kpi-box"><small id="kpiDurLbl">移动到点击 · 中位数</small><strong id="kpiDur">--</strong></div>
         </div>
       </div>
     </div>
@@ -580,8 +580,8 @@
   <!-- Feature 1: Per-Project Scores -->
   <section class="card section">
     <div class="section-head">
-      <h2 class="section-title">📊 六维专项表现（相对个人历史最佳）</h2>
-      <span class="section-sub">以你历史最好的一次六维为 100% 基准 · 发挥一半 = 50%，更强 = 125% 并自动成为下次 100% 新标准</span>
+      <h2 id="scoreSectionTitle" class="section-title">📊 六维专项表现（相对个人历史最佳）</h2>
+      <span id="scoreSectionSub" class="section-sub">以你历史最好的一次六维为 100% 基准 · 发挥一半 = 50%，更强 = 125% 并自动成为下次 100% 新标准</span>
     </div>
     <div id="scoreGrid" class="scores-grid"></div>
   </section>
@@ -1002,17 +1002,30 @@ requestAnimationFrame(() => {
 byId('heroTitle').textContent = data.bestProjectPraise || data.styleLabel || '综合瞄准水平估算';
 byId('heroDesc').textContent = data.percentileSub || data.bestProjectDetail || data.styleDesc || '';
 byId('kpiDuration').textContent = elapsed(data.durationMs || 0);
-byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
-byId('kpiEff').textContent = pct(data.medianEfficiency);
-byId('kpiDur').textContent = num(data.medianDurationMs, ' ms');
+if (data.styleKey === 'tracking') {
+  byId('kpiClicksLbl').textContent = '长按追踪占比';
+  byId('kpiClicks').textContent = ((data.holdMoveRatio || 0) * 100).toFixed(1) + '%';
+  byId('kpiEffLbl').textContent = '跟枪平滑指数';
+  byId('kpiEff').textContent = (data.smoothnessIndex || 0).toFixed(1);
+  byId('kpiDurLbl').textContent = '目标变向衔接';
+  byId('kpiDur').textContent = (data.trackingReversals || 0) + ' 次 (' + (data.trackingCleanRevPct || 0).toFixed(0) + '% 流畅)';
+  byId('scoreSectionTitle').textContent = '📊 动态跟枪专属六维（相对跟枪历史最佳）';
+  byId('scoreSectionSub').textContent = '已切换为跟枪专属六维，仅对比你的历史最佳跟枪 PB（与静态点射 PB 完全隔离）';
+} else {
+  byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
+  byId('kpiEff').textContent = pct(data.medianEfficiency);
+  byId('kpiDur').textContent = num(data.medianDurationMs, ' ms');
+  byId('scoreSectionTitle').textContent = '📊 点击 / 切靶六维表现（相对点击历史最佳）';
+}
 
+const pbModePrefix = data.styleKey === 'tracking' ? '跟枪专属基准 · ' : '点击基准 · ';
 if (data.pbIsFirstSession) {
-  byId('pbRadarNote').textContent = '首次建立个人 100% 基准 · 下次练习即可对比突破';
+  byId('pbRadarNote').textContent = pbModePrefix + '首次建立个人 100% 基准 · 下次同模式练习即可对比突破';
 } else if (data.pbNewRecordCount > 0) {
-  byId('pbRadarNote').textContent = '🔥 本轮刷新 ' + data.pbNewRecordCount + ' 项个人纪录（将自动更新为下次 100% 基准）';
+  byId('pbRadarNote').textContent = '🔥 ' + pbModePrefix + '本轮刷新 ' + data.pbNewRecordCount + ' 项纪录（自动更新为下次 100%）';
   byId('pbRadarNote').style.color = 'var(--emerald)';
 } else {
-  byId('pbRadarNote').textContent = '虚线 = 历史最佳 (100%) · 已累计追踪 ' + (data.pbSessionsCount || 1) + ' 次训练';
+  byId('pbRadarNote').textContent = pbModePrefix + '虚线 = 历史最佳 (100%) · 已追踪 ' + (data.pbSessionsCount || 1) + ' 次同模式训练';
 }
 
 // Render 6-Project PB-Relative Cards (100% = previous PB, >100% = New PB!)
@@ -1115,8 +1128,13 @@ if (!comp.projects || !comp.projects.length) {
         rc.querySelectorAll('.round-top span')[0].textContent = item.tag;
         rc.querySelectorAll('.round-top span')[1].textContent = Math.round(item.r.durationSec) + 's';
         rc.querySelector('.round-score').textContent = item.r.primaryScore + (p.scoreUnit === '轨迹评分' ? ' 分' : '');
-        rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + item.r.straightnessPct + '% · 明显过冲 ' + item.r.sigOvershootPct + '%';
-        rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + item.r.tensionIndex + ' · 耗时 ' + Math.round(item.r.medianDurMs) + 'ms';
+        if (item.r.isTrackingRound) {
+          rc.querySelectorAll('.round-sub')[0].textContent = '平滑 ' + (item.r.smoothnessIndex || 0) + (item.r.accuracyPct ? (' · 命中 ' + item.r.accuracyPct + '%') : '');
+          rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + item.r.tensionIndex + ' · 跟枪模式';
+        } else {
+          rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + item.r.straightnessPct + '% · 明显过冲 ' + item.r.sigOvershootPct + '%';
+          rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + item.r.tensionIndex + ' · 耗时 ' + Math.round(item.r.medianDurMs) + 'ms';
+        }
         strip.append(rc);
       }
     } else {
@@ -1129,8 +1147,13 @@ if (!comp.projects || !comp.projects.length) {
         rc.querySelectorAll('.round-top span')[0].textContent = r.label + (isBest ? ' ★最高' : isWorst ? ' 最低' : '');
         rc.querySelectorAll('.round-top span')[1].textContent = Math.round(r.durationSec) + 's';
         rc.querySelector('.round-score').textContent = r.primaryScore + (p.scoreUnit === '轨迹评分' ? ' 分' : '');
-        rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + r.straightnessPct + '% · 过冲 ' + r.sigOvershootPct + '%';
-        rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + r.tensionIndex + ' · 耗时 ' + Math.round(r.medianDurMs) + 'ms';
+        if (r.isTrackingRound) {
+          rc.querySelectorAll('.round-sub')[0].textContent = '平滑 ' + (r.smoothnessIndex || 0) + (r.accuracyPct ? (' · 命中 ' + r.accuracyPct + '%') : '');
+          rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + r.tensionIndex + ' · 跟枪模式';
+        } else {
+          rc.querySelectorAll('.round-sub')[0].textContent = '直度 ' + r.straightnessPct + '% · 过冲 ' + r.sigOvershootPct + '%';
+          rc.querySelectorAll('.round-sub')[1].textContent = '紧张度 ' + r.tensionIndex + ' · 耗时 ' + Math.round(r.medianDurMs) + 'ms';
+        }
         strip.append(rc);
       }
     }

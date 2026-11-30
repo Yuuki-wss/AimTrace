@@ -288,6 +288,7 @@ namespace AimTrace
 
     public sealed class PersonalBestRadar
     {
+        // Clicking / Target-Switching 6-dim Personal Best
         public double straightness { get; set; }
         public double stopping { get; set; }
         public double micro { get; set; }
@@ -295,6 +296,16 @@ namespace AimTrace
         public double smoothness { get; set; }
         public double consistency { get; set; }
         public int sessionsCount { get; set; }
+
+        // Dedicated Tracking 6-dim Personal Best (completely isolated from Clicking PB!)
+        public double trSmoothness { get; set; }
+        public double trStrafeReact { get; set; }
+        public double trSpeedControl { get; set; }
+        public double trMicroStability { get; set; }
+        public double trTensionCtrl { get; set; }
+        public double trEndurance { get; set; }
+        public int trackingSessionsCount { get; set; }
+
         public string updatedAt { get; set; }
     }
 
