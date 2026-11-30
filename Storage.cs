@@ -319,6 +319,8 @@ namespace AimTrace
     {
         public readonly Game Game;
         public readonly string Csv;
+        public readonly DateTime StartedAt;
+        private readonly string spoolFolder;
         private readonly Stopwatch clock;
         private StreamWriter writer;
         private long flushAtUs;
@@ -329,12 +331,31 @@ namespace AimTrace
         public GameRecording(Game game, string spoolFolder)
         {
             Game = game;
-            string name = TraceFiles.RecordingName(DateTime.Now, game.ToString());
+            StartedAt = DateTime.Now;
+            this.spoolFolder = spoolFolder;
+            string name = TraceFiles.RecordingName(StartedAt, game.ToString());
             Csv = Path.Combine(spoolFolder, name + ".capture");
             Directory.CreateDirectory(spoolFolder);
             writer = TraceFiles.OpenCsv(Csv);
             clock = Stopwatch.StartNew();
             flushAtUs = 2000000;
+        }
+
+        public string CreateSnapshotCsv()
+        {
+            if (writer == null)
+                throw new InvalidOperationException("当前录制已结束。");
+            writer.Flush();
+            hasBufferedInput = false;
+
+            string snapName = TraceFiles.RecordingName(DateTime.Now, Game.ToString() + "_Live");
+            string snapPath = Path.Combine(spoolFolder, snapName + ".snapshot");
+            using (var src = new FileStream(Csv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var dst = new FileStream(snapPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                src.CopyTo(dst);
+            }
+            return snapPath;
         }
 
         public long TimeUs()
@@ -396,8 +417,10 @@ namespace AimTrace
 
         public static StreamWriter OpenCsv(string path)
         {
-            var sw = new StreamWriter(path, false, new UTF8Encoding(false), 16384);
+            var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+            var sw = new StreamWriter(fs, new UTF8Encoding(false), 16384);
             sw.WriteLine(CsvHeader);
+            sw.Flush();
             return sw;
         }
 
@@ -561,6 +584,47 @@ namespace AimTrace
             TraceFiles.WriteHtml(htmlDest, reportData);
             try { File.Delete(pending); } catch { }
             return htmlDest;
+        }
+
+        public static string ExportSnapshot(string snapshotCsv, Game game, DateTime sessionStart, string folder, MonitorSettings settings, out ReportData reportData)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                string sourceLabel = Games.Label(game) + " (实时快照)";
+                string outName = TraceFiles.RecordingName(DateTime.Now, game.ToString() + "_Live");
+                string htmlDest = Path.Combine(folder, outName + ".html");
+
+                var sensProf = ResolveProfileForSource(settings, Games.Label(game));
+                var history = settings != null ? settings.LoadSensHistory() : new List<SensHistoryEntry>();
+                var projHist = settings != null ? settings.LoadProjectHistory() : new Dictionary<string, ProjectHistoryRecord>();
+                var prevPb = settings != null ? settings.LoadPersonalBestRadar() : null;
+                List<ProjectHistoryRecord> updatedProj;
+                PersonalBestRadar nextPb;
+
+                reportData = TraceAnalysis.Build(
+                    TraceFiles.ReadCsv(snapshotCsv),
+                    sourceLabel,
+                    sessionStart.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "（实时）",
+                    0,
+                    settings != null ? settings.GripStyle : "relaxed_claw",
+                    sensProf,
+                    history,
+                    sessionStart,
+                    projHist,
+                    prevPb,
+                    out updatedProj,
+                    out nextPb);
+
+                // Do NOT mutate persistent PB/project/sens history mid-session so the final
+                // full-session report still compares cleanly against the previous completed session.
+                TraceFiles.WriteHtml(htmlDest, reportData);
+                return htmlDest;
+            }
+            finally
+            {
+                try { if (!string.IsNullOrEmpty(snapshotCsv) && File.Exists(snapshotCsv)) File.Delete(snapshotCsv); } catch { }
+            }
         }
 
         public static string Import(string csv, string folder, MonitorSettings settings, out ReportData reportData)

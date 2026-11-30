@@ -77,10 +77,12 @@ namespace AimTrace
         };
 
         // Action bar buttons
+        private readonly ModernButton liveReportBtn;
         private readonly ModernButton openReportBtn;
         private readonly ModernButton importCsvBtn;
         private readonly ModernButton openFolderBtn;
         private readonly ModernButton retryBtn;
+        private readonly ToolStripMenuItem trayLiveReportItem;
 
         private readonly System.Windows.Forms.Timer timer;
         private readonly NotifyIcon tray;
@@ -116,7 +118,7 @@ namespace AimTrace
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(560, 622);
+            ClientSize = new Size(560, 660);
             DoubleBuffered = true;
 
             appIcon = AppIconFactory.CreateAppIcon(48);
@@ -499,12 +501,21 @@ namespace AimTrace
             configCard.Controls.Add(saveStatus);
             Controls.Add(configCard);
 
-            // --- Bottom Primary Action Bar ---
+            // --- Bottom Primary Action Bar (2x2 clean grid) ---
+            liveReportBtn = new ModernButton
+            {
+                Text = "即时生成报告（待录制）",
+                Location = new Point(22, 538),
+                Size = new Size(252, 40)
+            };
+            liveReportBtn.ApplyAccentStyle();
+            liveReportBtn.Click += (s, e) => GenerateLiveReport();
+
             openReportBtn = new ModernButton
             {
                 Text = "打开最新复盘报告",
-                Location = new Point(22, 542),
-                Size = new Size(192, 42)
+                Location = new Point(286, 538),
+                Size = new Size(252, 40)
             };
             openReportBtn.ApplyPrimaryStyle();
             openReportBtn.Click += (s, e) => OpenPath(reportPath);
@@ -512,23 +523,23 @@ namespace AimTrace
             importCsvBtn = new ModernButton
             {
                 Text = "导入 CSV 重新分析",
-                Location = new Point(224, 542),
-                Size = new Size(156, 42)
+                Location = new Point(22, 586),
+                Size = new Size(252, 34)
             };
             importCsvBtn.Click += (s, e) => ImportCsv();
 
             openFolderBtn = new ModernButton
             {
                 Text = "打开报告目录",
-                Location = new Point(390, 542),
-                Size = new Size(148, 42)
+                Location = new Point(286, 586),
+                Size = new Size(252, 34)
             };
             openFolderBtn.Click += (s, e) => OpenFolder();
 
             retryBtn = new ModernButton
             {
                 Text = "重试保存",
-                Location = new Point(448, 590),
+                Location = new Point(448, 628),
                 Size = new Size(90, 24),
                 Visible = false
             };
@@ -536,14 +547,15 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.4 · 全网前 X% 水平估算 · 个人最佳 100% 雷达 · 强针对性靶型处方",
+                Text = "AimTrace v2.5 · 中途即时出报告（不中断录制）· 全网前 X% · PB 100% 雷达",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,
-                Location = new Point(24, 593),
+                Location = new Point(24, 631),
                 AutoSize = true
             };
 
+            Controls.Add(liveReportBtn);
             Controls.Add(openReportBtn);
             Controls.Add(importCsvBtn);
             Controls.Add(openFolderBtn);
@@ -553,6 +565,9 @@ namespace AimTrace
             // --- System Tray ---
             trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("打开 AimTrace", null, (s, e) => ShowSettings());
+            trayLiveReportItem = new ToolStripMenuItem("即时生成当前报告（不中断录制）", null, (s, e) => GenerateLiveReport());
+            trayLiveReportItem.Enabled = false;
+            trayMenu.Items.Add(trayLiveReportItem);
             trayMenu.Items.Add("打开最新复盘报告", null, (s, e) => OpenPath(reportPath));
             trayMenu.Items.Add("导入 CSV 生成报告", null, (s, e) => { ShowSettings(); ImportCsv(); });
             trayMenu.Items.Add("打开报告文件夹", null, (s, e) => OpenFolder());
@@ -878,7 +893,7 @@ namespace AimTrace
             {
                 string activeNames = string.Join(" · ", active.Values.Select(rec => Games.Label(rec.Game) + " (" + rec.Samples.ToString("N0") + ")"));
                 statusPill.SetState("正在录制 " + active.Keys.Select(Games.Label).First(), Theme.Emerald, Color.FromArgb(10, 46, 36), Color.FromArgb(16, 128, 92), Color.FromArgb(167, 243, 208));
-                activityDetail.Text = "正在记录 " + activeNames + " · 退出游戏后将自动生成六维教练复盘报告";
+                activityDetail.Text = "正在记录 " + activeNames + " · 可随时点击「即时生成报告」边打边看，录制不中断";
                 tray.Text = "AimTrace · 正在录制";
             }
             else if (failed.Count > 0)
@@ -892,6 +907,10 @@ namespace AimTrace
                 activityDetail.Text = "开启 KovaaK’s 或 Aimlabs 自动开始 · 仅记录前台游戏 · 关闭窗口驻留托盘";
                 tray.Text = "AimTrace · 等待游戏启动";
             }
+
+            bool wantLive = active.Count > 0 && !saving && !string.IsNullOrEmpty(settings.ReportFolder);
+            if (liveReportBtn.Enabled != wantLive)
+                RefreshControls();
         }
 
         private void UpdateForeground()
@@ -1146,10 +1165,89 @@ namespace AimTrace
             }
         }
 
+        private async void GenerateLiveReport()
+        {
+            if (saving) return;
+            if (string.IsNullOrEmpty(settings.ReportFolder))
+            {
+                ChooseFolder();
+                if (string.IsNullOrEmpty(settings.ReportFolder)) return;
+            }
+            if (active.Count == 0)
+            {
+                saveStatus.Text = "当前未检测到运行中的练枪游戏，打开 KovaaK’s 或 Aimlabs 后即可随时即时生成报告。";
+                saveStatus.ForeColor = Theme.Amber;
+                return;
+            }
+
+            var rec = active.Values.OrderByDescending(r => r.Samples).FirstOrDefault();
+            if (rec == null) return;
+            if (rec.Samples < 15)
+            {
+                saveStatus.Text = "当前仅采集到 " + rec.Samples + " 条样本，请先在 " + Games.Label(rec.Game) + " 里练习几秒后再点即时生成。";
+                saveStatus.ForeColor = Theme.Amber;
+                return;
+            }
+
+            string folder = settings.ReportFolder;
+            string snapCsv;
+            Game targetGame = rec.Game;
+            DateTime sessionStart = rec.StartedAt;
+            long sampleSnap = rec.Samples;
+            try
+            {
+                // Fast <5ms flush & shared-read copy on UI thread; recording continues uninterrupted!
+                snapCsv = rec.CreateSnapshotCsv();
+            }
+            catch (Exception ex)
+            {
+                saveStatus.Text = "读取实时快照失败 · " + ex.Message;
+                saveStatus.ForeColor = Theme.Coral;
+                return;
+            }
+
+            saving = true;
+            RefreshControls();
+            saveStatus.Text = "正在生成实时复盘报告（" + Games.Label(targetGame) + " · " + sampleSnap.ToString("N0") + " 条样本 · 后台继续录制）...";
+            saveStatus.ForeColor = Theme.Cyan;
+
+            try
+            {
+                ReportData built = null;
+                string html = await Task.Run(() =>
+                {
+                    ReportData d;
+                    string outPath = Reports.ExportSnapshot(snapCsv, targetGame, sessionStart, folder, settings, out d);
+                    built = d;
+                    return outPath;
+                });
+                reportPath = html;
+                SaveSummaryFromReport(built, html);
+                saveStatus.Text = "实时报告已生成（后台仍在继续录制 " + Games.Label(targetGame) + "）· " + built.percentileLabel;
+                saveStatus.ForeColor = Theme.Emerald;
+                OpenPath(html);
+            }
+            catch (Exception ex)
+            {
+                saveStatus.Text = "实时报告生成失败 · " + ex.Message;
+                saveStatus.ForeColor = Theme.Coral;
+            }
+            finally
+            {
+                saving = false;
+                RefreshControls();
+                if (queued.Count > 0) PublishPending();
+            }
+        }
+
         private void RefreshControls()
         {
             bool hasFolder = !string.IsNullOrEmpty(settings.ReportFolder);
             bool hasReport = !string.IsNullOrEmpty(reportPath) && File.Exists(reportPath);
+            bool isRecording = active.Count > 0;
+            liveReportBtn.Enabled = isRecording && !saving && hasFolder;
+            liveReportBtn.Text = isRecording ? "即时生成报告（继续录制）" : "即时生成报告（待录制）";
+            if (trayLiveReportItem != null) trayLiveReportItem.Enabled = liveReportBtn.Enabled;
             openFolderBtn.Enabled = hasFolder;
             openReportBtn.Enabled = hasReport;
             importCsvBtn.Enabled = !saving;

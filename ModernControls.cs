@@ -191,6 +191,17 @@ namespace AimTrace
             Invalidate();
         }
 
+        public void ApplyAccentStyle()
+        {
+            IsPrimary = true;
+            BaseColor = Color.FromArgb(14, 165, 233);
+            HoverColor = Color.FromArgb(56, 189, 248);
+            BorderColor = Color.FromArgb(125, 211, 252);
+            ForeColor = Color.FromArgb(6, 18, 28);
+            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            Invalidate();
+        }
+
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } base.OnMouseDown(e); }
