@@ -304,7 +304,10 @@ namespace AimTrace
         public string recordedAt { get; set; }
         public string reportPath { get; set; }
         public string styleLabel { get; set; }
-        public int topPercentile { get; set; }   // e.g. 26 => "前 26%"
+        public int topPercentile { get; set; }   // Best project's Top X%, e.g. 1 => "前 1%"
+        public string bestProjectName { get; set; }
+        public string bestProjectPraise { get; set; }
+        public string bestProjectDetail { get; set; }
         public int overallScore { get; set; }
         public int clicks { get; set; }
         public double durationSec { get; set; }

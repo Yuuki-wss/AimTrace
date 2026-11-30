@@ -760,9 +760,13 @@ namespace AimTrace
                 scoreRing.TopPercentile = pct;
                 scoreRing.Invalidate();
 
-                summaryHeader.Text = (latestSummary.source ?? "训练复盘") + "  ·  " + (latestSummary.recordedAt ?? "");
-                summaryStyle.Text = (latestSummary.styleLabel ?? "综合轨迹") + "  |  " +
-                    latestSummary.clicks + " 次点击  ·  " + latestSummary.durationSec.ToString("0.0") + " 秒";
+                summaryHeader.Text = !string.IsNullOrEmpty(latestSummary.bestProjectPraise)
+                    ? latestSummary.bestProjectPraise
+                    : ((latestSummary.source ?? "训练复盘") + "  ·  " + (latestSummary.recordedAt ?? ""));
+                summaryStyle.Text = !string.IsNullOrEmpty(latestSummary.bestProjectDetail)
+                    ? latestSummary.bestProjectDetail
+                    : ((latestSummary.styleLabel ?? "综合轨迹") + "  |  " +
+                        latestSummary.clicks + " 次点击  ·  " + latestSummary.durationSec.ToString("0.0") + " 秒");
                 summaryStrength.Text = "◆ 亮点优势：" + (latestSummary.topStrength ?? "表现稳健");
                 string tensionPart = latestSummary.tensionIndex > 0
                     ? ("  |  紧张度 " + latestSummary.tensionIndex + " (" + (latestSummary.tensionLabel ?? "").Split('·')[0].Trim() + ")")
@@ -807,6 +811,9 @@ namespace AimTrace
                 reportPath = htmlPath,
                 styleLabel = data.styleLabel,
                 topPercentile = data.topPercentile,
+                bestProjectName = data.bestProjectName,
+                bestProjectPraise = data.bestProjectPraise,
+                bestProjectDetail = data.bestProjectDetail,
                 overallScore = data.overallScore,
                 clicks = data.clicks,
                 durationSec = data.durationMs / 1000.0,

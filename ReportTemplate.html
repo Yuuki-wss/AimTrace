@@ -985,7 +985,9 @@ const beatPct = topPct > 0 ? Math.max(1, 100 - topPct) : 0;
 byId('overallScore').textContent = topPct > 0 ? ('前 ' + topPct + '%') : '—';
 byId('overallScore').style.color = pctRankColor(topPct);
 const gradeEl = byId('overallGrade');
-gradeEl.textContent = topPct > 0 ? ('超越约 ' + beatPct + '% 玩家') : '待采集';
+gradeEl.textContent = data.bestProjectName
+  ? '本次最佳项目'
+  : (topPct > 0 ? ('超越约 ' + beatPct + '% 玩家') : '待采集');
 gradeEl.style.color = pctRankColor(topPct);
 gradeEl.style.background = pctRankBg(topPct);
 
@@ -997,8 +999,8 @@ requestAnimationFrame(() => {
   arc.style.strokeDashoffset = String(circ * (1 - Math.max(0, Math.min(98, beatPct)) / 100));
 });
 
-byId('heroTitle').textContent = data.styleLabel || '综合瞄准水平估算';
-byId('heroDesc').textContent = data.percentileSub || data.styleDesc || '';
+byId('heroTitle').textContent = data.bestProjectPraise || data.styleLabel || '综合瞄准水平估算';
+byId('heroDesc').textContent = data.percentileSub || data.bestProjectDetail || data.styleDesc || '';
 byId('kpiDuration').textContent = elapsed(data.durationMs || 0);
 byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
 byId('kpiEff').textContent = pct(data.medianEfficiency);
@@ -1081,10 +1083,14 @@ if (!comp.projects || !comp.projects.length) {
 
     const head = document.createElement('div');
     head.className = 'proj-head';
-    head.innerHTML = `<div class="proj-title"><span></span><span class="chip cyan" style="padding:2px 9px;font-size:11.5px"></span></div><span class="chip ${badgeClass}" style="font-size:12.5px"></span>`;
+    const pctChip = p.topPercentile > 0
+      ? `<span class="chip ${p.topPercentile <= 15 ? 'emerald' : (p.topPercentile <= 40 ? 'cyan' : 'amber')}" style="padding:2px 9px;font-size:11.5px">全网前 ${p.topPercentile}%</span>`
+      : '';
+    head.innerHTML = `<div class="proj-title"><span></span>${pctChip}<span class="chip cyan" style="padding:2px 9px;font-size:11.5px"></span></div><span class="chip ${badgeClass}" style="font-size:12.5px"></span>`;
     head.querySelector('.proj-title span').textContent = p.projectName;
-    head.querySelector('.chip.cyan').textContent = p.roundCount + ' 轮有效 · ' + p.scoreUnit;
-    head.querySelectorAll('.chip')[1].textContent = badgeText;
+    const chips = head.querySelectorAll('.chip');
+    chips[chips.length - 2].textContent = p.roundCount + ' 轮有效 · ' + p.scoreUnit + (p.bestAccuracyPct > 0 ? (' · 命中 ' + p.bestAccuracyPct + '%') : '');
+    chips[chips.length - 1].textContent = badgeText;
     card.append(head);
 
     const hl = document.createElement('div');

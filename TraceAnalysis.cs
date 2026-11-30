@@ -40,9 +40,13 @@ namespace AimTrace
         public string styleLabel { get; set; }
         public string styleDesc { get; set; }
         public int overallScore { get; set; }          // internal raw composite index
-        public int topPercentile { get; set; }         // e.g. 26 => "前 26%" (1..95, lower is better)
-        public string percentileLabel { get; set; }    // e.g. "前 26%"
-        public string percentileSub { get; set; }      // e.g. "估算处于全网练枪玩家前 26% 区间（超越约 74% 玩家）"
+        public int topPercentile { get; set; }         // Best project's Top X% (1..95, lower is better)
+        public string percentileLabel { get; set; }    // e.g. "前 4%"
+        public string percentileSub { get; set; }      // Best project + other projects breakdown
+        public string bestProjectName { get; set; }    // e.g. "ww4t Voltaic"
+        public int bestProjectTopPct { get; set; }     // e.g. 4
+        public string bestProjectPraise { get; set; }  // e.g. "非常好！本次你的 ww4t Voltaic 位于前 4%"
+        public string bestProjectDetail { get; set; }  // e.g. "最佳 134 分 · 命中率 88.2% · 其他：Controlsphere (前 12%)"
         public bool pbIsFirstSession { get; set; }
         public int pbNewRecordCount { get; set; }
         public int pbSessionsCount { get; set; }
@@ -469,7 +473,82 @@ namespace AimTrace
             // 4. Per-Project Round Comparison & Aborted-Run Filtering
             report.comparison = RoundComparisonEngine.Build(sampleList, source, sessionStartLocal, projectHistory, out updatedProjectHistory);
 
+            // 5. Highlight the Best-Ranked Project from this session (e.g. "非常好！本次你的 ww4t Voltaic 位于前 4%")
+            ApplyBestProjectSpotlight(report);
+
             return report;
+        }
+
+        private static void ApplyBestProjectSpotlight(ReportData report)
+        {
+            if (report == null) return;
+            if (report.comparison != null && report.comparison.projects != null && report.comparison.projects.Count > 0)
+            {
+                var ranked = report.comparison.projects
+                    .Where(p => p != null && p.topPercentile > 0)
+                    .OrderBy(p => p.topPercentile)
+                    .ThenByDescending(p => p.bestScore)
+                    .ToList();
+
+                if (ranked.Count > 0)
+                {
+                    var best = ranked[0];
+                    string name = !string.IsNullOrEmpty(best.cleanName) ? best.cleanName : best.projectName;
+                    int pct = best.topPercentile;
+
+                    report.bestProjectName = name;
+                    report.bestProjectTopPct = pct;
+                    report.topPercentile = pct;
+                    report.percentileLabel = "前 " + pct + "%";
+                    report.bestProjectPraise = BuildProjectPraise(name, pct);
+
+                    var detailParts = new List<string>();
+                    if (best.scoreUnit == "游戏内得分")
+                        detailParts.Add("最佳 " + best.bestScore.ToString("0.#", CultureInfo.InvariantCulture) + " 分" + (best.bestAccuracyPct > 0 ? (" · 命中率 " + best.bestAccuracyPct.ToString("0.0", CultureInfo.InvariantCulture) + "%") : ""));
+                    else
+                        detailParts.Add("最佳轨迹 " + best.bestScore.ToString("0.#", CultureInfo.InvariantCulture) + " 分");
+
+                    if (ranked.Count > 1)
+                    {
+                        var others = ranked.Skip(1).Take(3)
+                            .Select(p => (!string.IsNullOrEmpty(p.cleanName) ? p.cleanName : p.projectName) + " (前" + p.topPercentile + "%)");
+                        detailParts.Add("其他项目：" + string.Join("、", others));
+                    }
+                    report.bestProjectDetail = string.Join(" · ", detailParts);
+
+                    int beatPct = Math.Max(1, 100 - pct);
+                    report.percentileSub = report.bestProjectPraise + "（超越约 " + beatPct + "% 玩家 · " + best.rankBasis + "）" +
+                        (ranked.Count > 1 ? (" ｜ " + detailParts[detailParts.Count - 1]) : "");
+
+                    if (report.coach != null && report.coach.profileBadges != null)
+                    {
+                        report.coach.profileBadges.RemoveAll(b => b != null && b.StartsWith("全网约 "));
+                        report.coach.profileBadges.Insert(Math.Min(1, report.coach.profileBadges.Count),
+                            "最佳项目：" + name + "（前 " + pct + "%）");
+                    }
+                    return;
+                }
+            }
+
+            // Fallback when no >=22s project segment was detected (short test/warmup)
+            if (report.topPercentile > 0)
+            {
+                string fallbackName = !string.IsNullOrEmpty(report.styleLabel) ? report.styleLabel.Split('·')[0].Trim() : "本轮练习";
+                report.bestProjectName = fallbackName;
+                report.bestProjectTopPct = report.topPercentile;
+                report.bestProjectPraise = BuildProjectPraise(fallbackName, report.topPercentile);
+                report.bestProjectDetail = report.styleLabel + " · " + report.clicks + " 次点击";
+            }
+        }
+
+        private static string BuildProjectPraise(string projectName, int topPct)
+        {
+            if (topPct <= 2) return "太强了！本次你的 " + projectName + " 位于前 " + topPct + "%";
+            if (topPct <= 5) return "非常好！本次你的 " + projectName + " 位于前 " + topPct + "%";
+            if (topPct <= 15) return "很出色！本次你的 " + projectName + " 位于前 " + topPct + "%";
+            if (topPct <= 30) return "表现扎实！本次你的 " + projectName + " 位于前 " + topPct + "%";
+            if (topPct <= 55) return "稳步提升！本次你的 " + projectName + " 位于前 " + topPct + "%";
+            return "继续加油，本次你的 " + projectName + " 位于前 " + topPct + "%";
         }
 
         // Fast lightweight evaluator used per individual valid round (>=22s) inside RoundComparisonEngine
@@ -479,12 +558,28 @@ namespace AimTrace
             double startSec,
             double endSec,
             double? inGameScore,
+            double? accuracyPct,
+            string scenarioHint,
             string recordedAt)
         {
             var sub = BuildCore(slice, "Round", recordedAt, 0, "relaxed_claw", null, null, false);
             double sigOvPct = sub.usefulShots > 0 ? Math.Round(100.0 * sub.reverseShots / sub.usefulShots, 1) : 0.0;
             double minorPct = sub.usefulShots > 0 ? Math.Round(100.0 * sub.minorCorrectShots / sub.usefulShots, 1) : 0.0;
-            double primary = (inGameScore.HasValue && inGameScore.Value > 0) ? Math.Round(inGameScore.Value, 1) : sub.overallScore;
+
+            // Mode-aware round score: tracking scenarios shouldn't be tanked by static clicking straightness/late-click penalties!
+            int roundAimScore = sub.overallScore;
+            bool isTrackingHint = RoundComparisonEngine.IsTrackingScenarioName((scenarioHint ?? "").ToLowerInvariant()) || sub.holdMoveRatio >= 0.42;
+            if (isTrackingHint && sub.scoreItems != null)
+            {
+                var smoothIt = sub.scoreItems.FirstOrDefault(x => x.key == "smoothness");
+                var stopIt = sub.scoreItems.FirstOrDefault(x => x.key == "stopping");
+                int sm = smoothIt != null ? smoothIt.score : 65;
+                int st = stopIt != null ? stopIt.score : 65;
+                int tenScore = sub.tension != null ? (int)Math.Round(Clamp(100.0 - sub.tension.index * 0.75, 40.0, 94.0)) : 70;
+                roundAimScore = (int)Math.Round(Clamp(sm * 0.52 + tenScore * 0.28 + st * 0.20, 32.0, 95.0));
+            }
+
+            double primary = (inGameScore.HasValue && inGameScore.Value > 0) ? Math.Round(inGameScore.Value, 1) : roundAimScore;
 
             return new RoundMetric
             {
@@ -493,8 +588,9 @@ namespace AimTrace
                 startSec = Math.Round(startSec, 1),
                 endSec = Math.Round(endSec, 1),
                 durationSec = Math.Round(Math.Max(1.0, endSec - startSec), 1),
-                aimScore = sub.overallScore,
+                aimScore = roundAimScore,
                 inGameScore = inGameScore,
+                accuracyPct = accuracyPct,
                 primaryScore = primary,
                 straightnessPct = sub.medianEfficiency.HasValue ? Math.Round(sub.medianEfficiency.Value * 100.0, 1) : 0.0,
                 sigOvershootPct = sigOvPct,

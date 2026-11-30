@@ -20,13 +20,17 @@ namespace AimTrace
     {
         public string projectKey { get; set; }
         public string projectName { get; set; }
+        public string cleanName { get; set; }
         public string modeLabel { get; set; }
         public string compareType { get; set; }     // "intra" (played >=2 times), "inter" (played 1 time vs previous), "baseline" (1st time ever)
         public int roundCount { get; set; }
         public List<RoundMetric> rounds { get; set; }
         public double bestScore { get; set; }
         public double worstScore { get; set; }
-        public string scoreUnit { get; set; }       // "分" or "游戏内分数"
+        public double bestAccuracyPct { get; set; }
+        public int topPercentile { get; set; }      // 1..95 for this specific project
+        public string rankBasis { get; set; }
+        public string scoreUnit { get; set; }       // "游戏内得分" or "轨迹评分"
         public double diffPct { get; set; }         // +X.X% (best vs worst for intra, or current vs previous for inter)
         public string headline { get; set; }
         public string trajectoryAnalysis { get; set; }
@@ -44,6 +48,7 @@ namespace AimTrace
         public double durationSec { get; set; }
         public int aimScore { get; set; }           // AimTrace 0-100 score
         public double? inGameScore { get; set; }    // KovaaK's official Score if matched
+        public double? accuracyPct { get; set; }    // KovaaK's Hit/(Hit+Miss)*100 if matched
         public double primaryScore { get; set; }    // inGameScore ?? aimScore
         public double straightnessPct { get; set; }
         public double sigOvershootPct { get; set; }
@@ -69,9 +74,24 @@ namespace AimTrace
     {
         public string Scenario;
         public double Score;
+        public int HitCount;
+        public int MissCount;
+        public double? AccuracyPct;
         public DateTime StartLocal;
         public DateTime EndLocal;
         public double DurationSec;
+    }
+
+    internal sealed class GroupedRoundRaw
+    {
+        public string Key;
+        public string BaseName;
+        public string ModeLabel;
+        public List<Sample> Slice;
+        public double StartSec;
+        public double EndSec;
+        public double? InGameScore;
+        public double? AccuracyPct;
     }
 
     public static class RoundComparisonEngine
@@ -107,7 +127,7 @@ namespace AimTrace
                 kvRuns = FindMatchingKovaaksRuns(sessionStartLocal.Value, sessionStartLocal.Value.AddSeconds(totalSec));
             }
 
-            var groupedRaw = new List<Tuple<string, string, string, List<Sample>, double, double, double?>>();
+            var groupedRaw = new List<GroupedRoundRaw>();
             var abortedDurations = new List<int>();
 
             if (kvRuns.Count > 0 && sessionStartLocal.HasValue)
@@ -126,7 +146,17 @@ namespace AimTrace
                     var slice = SliceSamples(allSamples, (long)(relStart * 1000000.0), (long)(relEnd * 1000000.0));
                     if (slice.Count < 40) continue;
                     string key = "kv_" + NormalizeKey(run.Scenario);
-                    groupedRaw.Add(Tuple.Create(key, run.Scenario, "KovaaK’s 场景", slice, relStart, relEnd, (double?)run.Score));
+                    groupedRaw.Add(new GroupedRoundRaw
+                    {
+                        Key = key,
+                        BaseName = run.Scenario,
+                        ModeLabel = "KovaaK’s 场景",
+                        Slice = slice,
+                        StartSec = relStart,
+                        EndSec = relEnd,
+                        InGameScore = run.Score,
+                        AccuracyPct = run.AccuracyPct
+                    });
                 }
             }
 
@@ -153,7 +183,17 @@ namespace AimTrace
                     string styleKey;
                     string styleName;
                     ClassifySliceBehavior(slice, out styleKey, out styleName);
-                    groupedRaw.Add(Tuple.Create(styleKey, styleName, styleName, slice, seg.Item1, seg.Item2, (double?)null));
+                    groupedRaw.Add(new GroupedRoundRaw
+                    {
+                        Key = styleKey,
+                        BaseName = styleName,
+                        ModeLabel = styleName,
+                        Slice = slice,
+                        StartSec = seg.Item1,
+                        EndSec = seg.Item2,
+                        InGameScore = null,
+                        AccuracyPct = null
+                    });
                 }
 
                 // If the entire session was one continuous active round >= 22s with no gaps
@@ -162,7 +202,17 @@ namespace AimTrace
                     string styleKey;
                     string styleName;
                     ClassifySliceBehavior(allSamples, out styleKey, out styleName);
-                    groupedRaw.Add(Tuple.Create(styleKey, styleName, styleName, allSamples, 0.0, totalSec, (double?)null));
+                    groupedRaw.Add(new GroupedRoundRaw
+                    {
+                        Key = styleKey,
+                        BaseName = styleName,
+                        ModeLabel = styleName,
+                        Slice = allSamples,
+                        StartSec = 0.0,
+                        EndSec = totalSec,
+                        InGameScore = null,
+                        AccuracyPct = null
+                    });
                 }
             }
 
@@ -180,14 +230,14 @@ namespace AimTrace
 
             // 3. Group valid rounds into logical Projects (A, B, C...) preserving first-appearance order
             var projectOrder = new List<string>();
-            var projectBuckets = new Dictionary<string, List<Tuple<string, string, string, List<Sample>, double, double, double?>>>();
+            var projectBuckets = new Dictionary<string, List<GroupedRoundRaw>>();
             foreach (var item in groupedRaw)
             {
-                string key = item.Item1;
+                string key = item.Key;
                 if (!projectBuckets.ContainsKey(key))
                 {
                     projectOrder.Add(key);
-                    projectBuckets[key] = new List<Tuple<string, string, string, List<Sample>, double, double, double?>>();
+                    projectBuckets[key] = new List<GroupedRoundRaw>();
                 }
                 projectBuckets[key].Add(item);
             }
@@ -200,10 +250,8 @@ namespace AimTrace
             foreach (string pKey in projectOrder)
             {
                 var bucket = projectBuckets[pKey];
-                string baseName = bucket[0].Item2;
-                string displayName = result.usedKovaaksStats
-                    ? ("项目 " + projLetter + " · " + baseName)
-                    : ("项目 " + projLetter + " · " + baseName);
+                string baseName = bucket[0].BaseName;
+                string displayName = "项目 " + projLetter + " · " + baseName;
                 projLetter++;
 
                 var rounds = new List<RoundMetric>();
@@ -211,18 +259,20 @@ namespace AimTrace
                 foreach (var entry in bucket)
                 {
                     RoundMetric rm = TraceAnalysis.EvaluateSingleRound(
-                        entry.Item4,
+                        entry.Slice,
                         rNo,
-                        entry.Item5,
-                        entry.Item6,
-                        entry.Item7,
+                        entry.StartSec,
+                        entry.EndSec,
+                        entry.InGameScore,
+                        entry.AccuracyPct,
+                        baseName,
                         nowStr);
                     rounds.Add(rm);
                     rNo++;
                 }
 
                 result.totalValidRounds += rounds.Count;
-                var pc = BuildProjectComparison(pKey, displayName, bucket[0].Item3, rounds, historyMap);
+                var pc = BuildProjectComparison(pKey, displayName, baseName, bucket[0].ModeLabel, rounds, historyMap);
                 result.projects.Add(pc);
 
                 // Prepare updated history entry for cross-session persistence
@@ -249,18 +299,33 @@ namespace AimTrace
         private static ProjectComparison BuildProjectComparison(
             string key,
             string displayName,
+            string cleanName,
             string modeLabel,
             List<RoundMetric> rounds,
             Dictionary<string, ProjectHistoryRecord> historyMap)
         {
             bool hasInGame = rounds.All(r => r.inGameScore.HasValue && r.inGameScore.Value > 0);
+            var bestOverallRound = rounds.OrderByDescending(r => r.primaryScore).First();
+            string rankBasis;
+            int projTopPct = EstimateProjectTopPercentile(
+                cleanName,
+                hasInGame,
+                bestOverallRound.primaryScore,
+                bestOverallRound.accuracyPct.HasValue ? bestOverallRound.accuracyPct.Value : 0.0,
+                rounds,
+                out rankBasis);
+
             var pc = new ProjectComparison
             {
                 projectKey = key,
                 projectName = displayName,
+                cleanName = cleanName,
                 modeLabel = modeLabel,
                 roundCount = rounds.Count,
                 rounds = rounds,
+                bestAccuracyPct = bestOverallRound.accuracyPct.HasValue ? Math.Round(bestOverallRound.accuracyPct.Value, 1) : 0.0,
+                topPercentile = projTopPct,
+                rankBasis = rankBasis,
                 scoreUnit = hasInGame ? "游戏内得分" : "轨迹评分",
                 keepHabits = new List<string>()
             };
@@ -568,6 +633,7 @@ namespace AimTrace
             {
                 string scenario = null;
                 double score = 0;
+                int hits = 0, misses = 0;
                 TimeSpan? startTod = null;
 
                 foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
@@ -577,6 +643,10 @@ namespace AimTrace
                         scenario = line.Substring("Scenario:,".Length).Trim();
                     else if (line.StartsWith("Score:,", StringComparison.OrdinalIgnoreCase))
                         double.TryParse(line.Substring("Score:,".Length).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out score);
+                    else if (line.StartsWith("Hit Count:,", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line.Substring("Hit Count:,".Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out hits);
+                    else if (line.StartsWith("Miss Count:,", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line.Substring("Miss Count:,".Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out misses);
                     else if (line.StartsWith("Challenge Start:,", StringComparison.OrdinalIgnoreCase))
                     {
                         TimeSpan ts;
@@ -594,16 +664,135 @@ namespace AimTrace
                 }
                 double dur = (endLocal - startLocal).TotalSeconds;
                 if (dur <= 0 || dur > 600) dur = 60.0;
+                double? accPct = (hits + misses > 0) ? (double?)Math.Round(100.0 * hits / (hits + misses), 1) : null;
                 return new KovaaksStatRun
                 {
                     Scenario = scenario,
                     Score = score,
+                    HitCount = hits,
+                    MissCount = misses,
+                    AccuracyPct = accPct,
                     StartLocal = startLocal,
                     EndLocal = endLocal,
                     DurationSec = dur
                 };
             }
             catch { return null; }
+        }
+
+        // Offline Voltaic / KovaaK's / Aimlabs scenario benchmark percentile anchors:
+        // Each tuple: (keywordMatchLower, [p80, p60, p40, p20, p8, p3, p1])
+        private static readonly Tuple<string, double[]>[] ScenarioBenchmarks = new[]
+        {
+            Tuple.Create("ww4t",                   new[] { 78.0, 92.0, 105.0, 118.0, 128.0, 136.0, 146.0 }),
+            Tuple.Create("ww3t",                   new[] { 74.0, 88.0, 102.0, 115.0, 125.0, 134.0, 144.0 }),
+            Tuple.Create("1w4ts",                  new[] { 68.0, 82.0, 96.0, 108.0, 120.0, 130.0, 140.0 }),
+            Tuple.Create("1w5ts",                  new[] { 74.0, 88.0, 102.0, 116.0, 128.0, 138.0, 148.0 }),
+            Tuple.Create("1w6ts",                  new[] { 80.0, 96.0, 110.0, 124.0, 136.0, 146.0, 158.0 }),
+            Tuple.Create("1wall6targets extra small", new[] { 50.0, 65.0, 80.0, 95.0, 108.0, 120.0, 132.0 }),
+            Tuple.Create("1wall6targets small",    new[] { 72.0, 88.0, 104.0, 118.0, 130.0, 142.0, 154.0 }),
+            Tuple.Create("1wall6targets te",       new[] { 105.0, 128.0, 152.0, 174.0, 192.0, 208.0, 224.0 }),
+            Tuple.Create("1wall5targets_pasu",     new[] { 46.0, 60.0, 74.0, 88.0, 102.0, 114.0, 126.0 }),
+            Tuple.Create("1w2ts pasu",             new[] { 58.0, 74.0, 90.0, 106.0, 120.0, 132.0, 144.0 }),
+            Tuple.Create("pasu",                   new[] { 50.0, 65.0, 80.0, 95.0, 108.0, 120.0, 132.0 }),
+            Tuple.Create("controlsphere",          new[] { 4200.0, 5800.0, 7200.0, 8500.0, 9800.0, 11200.0, 13000.0 }),
+            Tuple.Create("smoothbot voltaic easy", new[] { 2600.0, 3500.0, 4400.0, 5300.0, 6200.0, 7000.0, 7800.0 }),
+            Tuple.Create("smoothbot",              new[] { 2000.0, 2800.0, 3600.0, 4400.0, 5200.0, 6000.0, 6800.0 }),
+            Tuple.Create("smoothsphere",           new[] { 2400.0, 3300.0, 4200.0, 5100.0, 6000.0, 6900.0, 7800.0 }),
+            Tuple.Create("centering",              new[] { 6800.0, 8200.0, 9600.0, 11000.0, 12200.0, 13200.0, 14200.0 }),
+            Tuple.Create("pokeball",               new[] { 62.0, 78.0, 94.0, 108.0, 120.0, 132.0, 144.0 }),
+            Tuple.Create("reflex flick",           new[] { 2600.0, 3600.0, 4600.0, 5600.0, 6600.0, 7500.0, 8400.0 }),
+            Tuple.Create("reflex micro",           new[] { 2400.0, 3400.0, 4400.0, 5400.0, 6400.0, 7300.0, 8200.0 }),
+            Tuple.Create("b180",                   new[] { 46.0, 60.0, 74.0, 88.0, 100.0, 112.0, 124.0 }),
+            Tuple.Create("bounce 180",             new[] { 46.0, 60.0, 74.0, 88.0, 100.0, 112.0, 124.0 }),
+            Tuple.Create("psalmts",                new[] { 64.0, 78.0, 92.0, 106.0, 120.0, 132.0, 144.0 }),
+            Tuple.Create("voxtargetswitch",        new[] { 78.0, 94.0, 110.0, 126.0, 140.0, 152.0, 165.0 }),
+            Tuple.Create("kintargetswitch",        new[] { 65.0, 80.0, 95.0, 110.0, 124.0, 136.0, 148.0 }),
+            Tuple.Create("patts",                  new[] { 68.0, 82.0, 96.0, 110.0, 122.0, 134.0, 146.0 }),
+            Tuple.Create("air angelic",            new[] { 1800.0, 2400.0, 3100.0, 3800.0, 4500.0, 5200.0, 6000.0 }),
+            Tuple.Create("air voltaic",            new[] { 1800.0, 2400.0, 3100.0, 3800.0, 4500.0, 5200.0, 6000.0 }),
+            Tuple.Create("preciseorb",             new[] { 1200.0, 1800.0, 2400.0, 3100.0, 3800.0, 4500.0, 5200.0 }),
+            Tuple.Create("pgti",                   new[] { 1100.0, 1700.0, 2300.0, 3000.0, 3700.0, 4400.0, 5100.0 }),
+            Tuple.Create("popcorn",                new[] { 140.0, 200.0, 260.0, 330.0, 400.0, 470.0, 540.0 }),
+            Tuple.Create("floating heads",         new[] { 1800.0, 2400.0, 3000.0, 3600.0, 4200.0, 4800.0, 5400.0 }),
+            Tuple.Create("sixshot",                new[] { 55000.0, 75000.0, 95000.0, 115000.0, 135000.0, 150000.0, 168000.0 }),
+            Tuple.Create("gridshot",               new[] { 50000.0, 68000.0, 85000.0, 102000.0, 118000.0, 132000.0, 148000.0 }),
+            Tuple.Create("tamspeed",               new[] { 60.0, 74.0, 88.0, 102.0, 115.0, 126.0, 138.0 })
+        };
+
+        private static readonly double[] AnchorPcts = new[] { 80.0, 60.0, 40.0, 20.0, 8.0, 3.0, 1.0 };
+
+        public static int EstimateProjectTopPercentile(
+            string cleanName,
+            bool hasInGame,
+            double bestInGameScore,
+            double bestAccPct,
+            List<RoundMetric> rounds,
+            out string rankBasis)
+        {
+            string lower = (cleanName ?? "").ToLowerInvariant();
+
+            // 1. Match offline scenario benchmark when real in-game score is present
+            if (hasInGame && bestInGameScore > 0)
+            {
+                foreach (var entry in ScenarioBenchmarks)
+                {
+                    if (lower.Contains(entry.Item1))
+                    {
+                        double[] a = entry.Item2;
+                        double pct = InterpolateBenchmarkPct(bestInGameScore, a);
+                        rankBasis = "场景基准分估算";
+                        return (int)Math.Round(Math.Max(1.0, Math.Min(95.0, pct)));
+                    }
+                }
+            }
+
+            // 2. Fallback: Best valid round's mode-aware trajectory score (+ accuracy bonus if KovaaK's stats matched)
+            int bestAim = rounds != null && rounds.Count > 0 ? rounds.Max(r => r.aimScore) : 55;
+            double blended = bestAim;
+            if (hasInGame && bestAccPct > 0)
+            {
+                bool isTrack = IsTrackingScenarioName(lower);
+                double accScore = isTrack
+                    ? Math.Max(30.0, Math.Min(95.0, 35.0 + bestAccPct * 0.95))
+                    : Math.Max(30.0, Math.Min(95.0, 20.0 + bestAccPct * 0.80));
+                blended = bestAim * 0.62 + accScore * 0.38;
+                rankBasis = "命中与轨迹综合估算";
+            }
+            else
+            {
+                rankBasis = "项目最佳轮轨迹估算";
+            }
+            return TraceAnalysis.ComputeGlobalTopPercentile((int)Math.Round(blended));
+        }
+
+        private static double InterpolateBenchmarkPct(double score, double[] anchors)
+        {
+            if (score >= anchors[anchors.Length - 1]) return 1.0;
+            if (score <= anchors[0])
+            {
+                double ratio = anchors[0] > 0 ? Math.Max(0.0, score / anchors[0]) : 0.0;
+                return Math.Min(95.0, 80.0 + (1.0 - ratio) * 15.0);
+            }
+            for (int i = 0; i < anchors.Length - 1; i++)
+            {
+                if (score >= anchors[i] && score <= anchors[i + 1])
+                {
+                    double t = (score - anchors[i]) / Math.Max(0.0001, anchors[i + 1] - anchors[i]);
+                    return AnchorPcts[i] + t * (AnchorPcts[i + 1] - AnchorPcts[i]);
+                }
+            }
+            return 50.0;
+        }
+
+        public static bool IsTrackingScenarioName(string lowerName)
+        {
+            if (string.IsNullOrEmpty(lowerName)) return false;
+            return lowerName.Contains("sphere") || lowerName.Contains("smooth") ||
+                   lowerName.Contains("track") || lowerName.Contains("center") ||
+                   lowerName.Contains("air") || lowerName.Contains("plaza") ||
+                   lowerName.Contains("strafe") || lowerName.Contains("orb") ||
+                   lowerName.Contains("pgti") || lowerName.Contains("reactive");
         }
 
         private static string NormalizeKey(string text)
