@@ -54,6 +54,20 @@ namespace AimTrace
                 }
                 catch { }
             }
+            if (string.IsNullOrWhiteSpace(ReportFolder))
+            {
+                try
+                {
+                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    if (string.IsNullOrWhiteSpace(desktop))
+                        desktop = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                    string defDir = Path.Combine(desktop, "AimTrace瞄准报告");
+                    Directory.CreateDirectory(defDir);
+                    ReportFolder = defDir;
+                    TraceFiles.AtomicWrite(configuration, path => File.WriteAllText(path, defDir, Encoding.UTF8));
+                }
+                catch { }
+            }
 
             GripStyle = "relaxed_claw";
             if (File.Exists(gripFile))

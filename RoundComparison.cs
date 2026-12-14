@@ -13,7 +13,31 @@ namespace AimTrace
         public int abortedRoundsRemoved { get; set; }
         public string abortedNote { get; set; }
         public bool usedKovaaksStats { get; set; }
+        public int detectedDpi { get; set; }
         public List<ProjectComparison> projects { get; set; }
+    }
+
+    public sealed class ProjectRadarView
+    {
+        public string projectKey { get; set; }
+        public string projectName { get; set; }
+        public string styleKey { get; set; }
+        public string styleLabel { get; set; }
+        public string pbModeLabel { get; set; }
+        public double durationMs { get; set; }
+        public int clicks { get; set; }
+        public int usefulShots { get; set; }
+        public double holdMoveRatio { get; set; }
+        public double smoothnessIndex { get; set; }
+        public double? medianEfficiency { get; set; }
+        public double? medianDurationMs { get; set; }
+        public int trackingReversals { get; set; }
+        public double trackingCleanRevPct { get; set; }
+        public double fatigueDriftPct { get; set; }
+        public string fatigueNote { get; set; }
+        public int tensionIndex { get; set; }
+        public string tensionLabel { get; set; }
+        public List<ScoreItem> scoreItems { get; set; }
     }
 
     public sealed class ProjectComparison
@@ -22,8 +46,10 @@ namespace AimTrace
         public string projectName { get; set; }
         public string cleanName { get; set; }
         public string modeLabel { get; set; }
+        public string archetype { get; set; }       // "tracking", "target_switching", "static_clicking"
         public string compareType { get; set; }     // "intra" (played >=2 times), "inter" (played 1 time vs previous), "baseline" (1st time ever)
         public int roundCount { get; set; }
+        public double totalDurationSec { get; set; }
         public List<RoundMetric> rounds { get; set; }
         public double bestScore { get; set; }
         public double worstScore { get; set; }
@@ -32,11 +58,13 @@ namespace AimTrace
         public string rankBasis { get; set; }
         public string scoreUnit { get; set; }       // "游戏内得分" or "轨迹评分"
         public double diffPct { get; set; }         // +X.X% (best vs worst for intra, or current vs previous for inter)
+        public double intraFatigueDrift { get; set; }
         public string headline { get; set; }
         public string trajectoryAnalysis { get; set; }
         public string habitComparison { get; set; }
         public List<string> keepHabits { get; set; }
         public RoundMetric previousBaseline { get; set; }
+        public ProjectRadarView radarView { get; set; }
     }
 
     public sealed class RoundMetric
@@ -79,6 +107,7 @@ namespace AimTrace
         public int HitCount;
         public int MissCount;
         public double? AccuracyPct;
+        public int Dpi;
         public DateTime StartLocal;
         public DateTime EndLocal;
         public double DurationSec;
@@ -100,14 +129,26 @@ namespace AimTrace
     {
         private const double MinValidRoundSec = 22.0; // Filter out aborted restarts (<22s, e.g. 10s quit & restart)
 
+        public static int DetectSessionKovaaksDpi(string source, DateTime? sessionStartLocal, double totalSec)
+        {
+            if (!sessionStartLocal.HasValue || !(source ?? "").ToLowerInvariant().Contains("kovaak")) return 0;
+            var runs = FindMatchingKovaaksRuns(sessionStartLocal.Value, sessionStartLocal.Value.AddSeconds(Math.Max(60.0, totalSec)));
+            var validDpis = runs.Where(x => x.Dpi >= 100 && x.Dpi <= 32000).Select(x => x.Dpi).ToList();
+            if (validDpis.Count == 0) return 0;
+            return validDpis[validDpis.Count - 1];
+        }
+
         public static SessionComparisonData Build(
             List<Sample> allSamples,
             string source,
             DateTime? sessionStartLocal,
+            double dpiScale,
             Dictionary<string, ProjectHistoryRecord> historyMap,
-            out List<ProjectHistoryRecord> updatedRecords)
+            out List<ProjectHistoryRecord> updatedRecords,
+            out Dictionary<string, List<Sample>> projectSampleMap)
         {
             updatedRecords = new List<ProjectHistoryRecord>();
+            projectSampleMap = new Dictionary<string, List<Sample>>();
             var result = new SessionComparisonData
             {
                 projects = new List<ProjectComparison>()
@@ -127,6 +168,8 @@ namespace AimTrace
             if (sessionStartLocal.HasValue && (source ?? "").ToLowerInvariant().Contains("kovaak"))
             {
                 kvRuns = FindMatchingKovaaksRuns(sessionStartLocal.Value, sessionStartLocal.Value.AddSeconds(totalSec));
+                var lastDpiRun = kvRuns.LastOrDefault(x => x.Dpi >= 100 && x.Dpi <= 32000);
+                if (lastDpiRun != null) result.detectedDpi = lastDpiRun.Dpi;
             }
 
             var groupedRaw = new List<GroupedRoundRaw>();
@@ -165,7 +208,7 @@ namespace AimTrace
             // 2. Fallback / Universal Pure-Trajectory Smart Round Splitter (works for Freeplay, Aimlabs, imported CSVs!)
             if (groupedRaw.Count == 0)
             {
-                var rawSegs = DetectActiveSegments(allSamples, maxUs);
+                var rawSegs = DetectActiveSegments(allSamples, maxUs, dpiScale);
                 int segIdx = 0;
                 foreach (var seg in rawSegs)
                 {
@@ -175,7 +218,7 @@ namespace AimTrace
                     int segClicks = slice.Count(s => s.Down);
 
                     // Filter out aborted short runs (< 22s, e.g. 10s restart) or stray menu clicks
-                    if (dur < MinValidRoundSec || slice.Count < 45 || (dur < 35.0 && segClicks < 6 && TotalMove(slice) < 3000.0))
+                    if (dur < MinValidRoundSec || slice.Count < 45 || (dur < 35.0 && segClicks < 6 && TotalMove(slice, dpiScale) < 3000.0))
                     {
                         if (dur >= 2.0) abortedDurations.Add((int)Math.Round(dur));
                         continue;
@@ -184,7 +227,7 @@ namespace AimTrace
                     // Classify round behavior to group same-project consecutive rounds cleanly
                     string styleKey;
                     string styleName;
-                    ClassifySliceBehavior(slice, out styleKey, out styleName);
+                    ClassifySliceBehavior(slice, dpiScale, out styleKey, out styleName);
                     groupedRaw.Add(new GroupedRoundRaw
                     {
                         Key = styleKey,
@@ -203,7 +246,7 @@ namespace AimTrace
                 {
                     string styleKey;
                     string styleName;
-                    ClassifySliceBehavior(allSamples, out styleKey, out styleName);
+                    ClassifySliceBehavior(allSamples, dpiScale, out styleKey, out styleName);
                     groupedRaw.Add(new GroupedRoundRaw
                     {
                         Key = styleKey,
@@ -257,6 +300,8 @@ namespace AimTrace
                 projLetter++;
 
                 var rounds = new List<RoundMetric>();
+                var combinedSamples = new List<Sample>();
+                long timeOffsetUs = 0;
                 int rNo = 1;
                 foreach (var entry in bucket)
                 {
@@ -268,11 +313,25 @@ namespace AimTrace
                         entry.InGameScore,
                         entry.AccuracyPct,
                         baseName,
+                        dpiScale,
                         nowStr);
                     rounds.Add(rm);
+
+                    // Stitch same-project slices into a clean contiguous stream (with 500ms gap between rounds)
+                    if (entry.Slice != null && entry.Slice.Count > 0)
+                    {
+                        for (int k = 0; k < entry.Slice.Count; k++)
+                        {
+                            var s = entry.Slice[k];
+                            s.TimeUs += timeOffsetUs;
+                            combinedSamples.Add(s);
+                        }
+                        timeOffsetUs += entry.Slice[entry.Slice.Count - 1].TimeUs + 500000L;
+                    }
                     rNo++;
                 }
 
+                projectSampleMap[pKey] = combinedSamples;
                 result.totalValidRounds += rounds.Count;
                 var pc = BuildProjectComparison(pKey, displayName, baseName, bucket[0].ModeLabel, rounds, historyMap);
                 result.projects.Add(pc);
@@ -317,18 +376,38 @@ namespace AimTrace
                 rounds,
                 out rankBasis);
 
+            string archetype = ClassifyScenarioArchetype((cleanName ?? "").ToLowerInvariant());
+            if (string.IsNullOrEmpty(archetype))
+                archetype = rounds.Count(r => r.isTrackingRound) > rounds.Count / 2 ? "tracking" : "static_clicking";
+
+            // True intra-project fatigue (compare early vs late rounds strictly INSIDE this project!)
+            double intraFatigue = 0.0;
+            if (rounds.Count >= 2)
+            {
+                int half = rounds.Count / 2;
+                var early = rounds.Take(half).ToList();
+                var late = rounds.Skip(rounds.Count - half).ToList();
+                if (archetype == "tracking")
+                    intraFatigue = Math.Round(late.Average(x => x.smoothnessIndex) - early.Average(x => x.smoothnessIndex), 1);
+                else
+                    intraFatigue = Math.Round(late.Average(x => x.straightnessPct) - early.Average(x => x.straightnessPct), 1);
+            }
+
             var pc = new ProjectComparison
             {
                 projectKey = key,
                 projectName = displayName,
                 cleanName = cleanName,
                 modeLabel = modeLabel,
+                archetype = archetype,
                 roundCount = rounds.Count,
+                totalDurationSec = Math.Round(rounds.Sum(x => x.durationSec), 1),
                 rounds = rounds,
                 bestAccuracyPct = bestOverallRound.accuracyPct.HasValue ? Math.Round(bestOverallRound.accuracyPct.Value, 1) : 0.0,
                 topPercentile = projTopPct,
                 rankBasis = rankBasis,
                 scoreUnit = hasInGame ? "游戏内得分" : "轨迹评分",
+                intraFatigueDrift = intraFatigue,
                 keepHabits = new List<string>()
             };
 
@@ -487,7 +566,7 @@ namespace AimTrace
             return pc;
         }
 
-        private static List<Tuple<double, double>> DetectActiveSegments(List<Sample> samples, long maxUs)
+        private static List<Tuple<double, double>> DetectActiveSegments(List<Sample> samples, long maxUs, double dpiScale)
         {
             int maxSec = Math.Max(1, (int)(maxUs / 1000000L));
             double[] secMove = new double[maxSec + 1];
@@ -496,7 +575,7 @@ namespace AimTrace
             foreach (var s in samples)
             {
                 int sec = (int)Math.Min(maxSec, Math.Max(0, s.TimeUs / 1000000L));
-                if (s.HasMotion) secMove[sec] += Math.Sqrt(s.X * s.X + s.Y * s.Y);
+                if (s.HasMotion) secMove[sec] += Math.Sqrt(s.X * s.X + s.Y * s.Y) * dpiScale;
                 if (s.Down) secClicks[sec]++;
             }
 
@@ -568,15 +647,91 @@ namespace AimTrace
             return list;
         }
 
-        private static double TotalMove(List<Sample> slice)
+        private static double TotalMove(List<Sample> slice, double dpiScale)
         {
             double m = 0;
             for (int i = 0; i < slice.Count; i++)
-                if (slice[i].HasMotion) m += Math.Sqrt(slice[i].X * slice[i].X + slice[i].Y * slice[i].Y);
+                if (slice[i].HasMotion) m += Math.Sqrt(slice[i].X * slice[i].X + slice[i].Y * slice[i].Y) * dpiScale;
             return m;
         }
 
-        private static void ClassifySliceBehavior(List<Sample> slice, out string key, out string label)
+        // Distinguishes Hold-M1 Target Switching (voxTS / controlTS / Pokeball) from pure continuous Tracking
+        // by detecting ballistic flick-speed bursts while left mouse button is held down!
+        public static double DetectHoldFlickBurstRate(List<Sample> slice, double dpiScale, out int totalBursts)
+        {
+            totalBursts = 0;
+            if (slice == null || slice.Count < 40) return 0.0;
+
+            long maxUs = slice[slice.Count - 1].TimeUs;
+            int binCount = Math.Max(1, Math.Min(60000, (int)(maxUs / 20000L) + 1));
+            double[] holdDist = new double[binCount];
+            bool[] binHeld = new bool[binCount];
+
+            bool down = false;
+            for (int i = 0; i < slice.Count; i++)
+            {
+                var s = slice[i];
+                if (s.Down) down = true;
+                int b = (int)(s.TimeUs / 20000L);
+                if (b >= 0 && b < binCount && down)
+                {
+                    binHeld[b] = true;
+                    if (s.HasMotion)
+                        holdDist[b] += Math.Sqrt(s.X * s.X + s.Y * s.Y) * dpiScale;
+                }
+                if (s.Up) down = false;
+            }
+
+            var activeHoldSpeeds = new List<double>();
+            int heldBins = 0;
+            for (int b = 0; b < binCount; b++)
+            {
+                if (!binHeld[b]) continue;
+                heldBins++;
+                double spd = holdDist[b] * 50.0; // normalized counts/sec (20ms bin)
+                if (spd >= 120.0) activeHoldSpeeds.Add(spd);
+            }
+            if (heldBins < 25 || activeHoldSpeeds.Count < 15) return 0.0;
+
+            activeHoldSpeeds.Sort();
+            double medHoldSpd = activeHoldSpeeds[activeHoldSpeeds.Count / 2];
+            double burstThresh = Math.Max(2200.0, medHoldSpd * 2.85);
+
+            int cooldownBins = 0;
+            for (int b = 1; b < binCount - 3; b++)
+            {
+                if (cooldownBins > 0) { cooldownBins--; continue; }
+                if (!binHeld[b]) continue;
+                double spd = holdDist[b] * 50.0;
+                if (spd >= burstThresh)
+                {
+                    // Confirm ballistic flick signature: peak followed within 40..160ms by sharp deceleration (<48% of peak)
+                    double peak = spd;
+                    int peakIdx = b;
+                    for (int k = 1; k <= 3 && b + k < binCount; k++)
+                    {
+                        double sk = holdDist[b + k] * 50.0;
+                        if (sk > peak) { peak = sk; peakIdx = b + k; }
+                    }
+                    double minAfter = double.MaxValue;
+                    for (int k = 2; k <= 8 && peakIdx + k < binCount; k++)
+                    {
+                        double sk = holdDist[peakIdx + k] * 50.0;
+                        if (sk < minAfter) minAfter = sk;
+                    }
+                    if (minAfter <= peak * 0.48)
+                    {
+                        totalBursts++;
+                        cooldownBins = 8; // >=160ms between distinct target switches
+                    }
+                }
+            }
+
+            double heldSec = heldBins * 0.02;
+            return heldSec > 1.0 ? (totalBursts / heldSec) : 0.0;
+        }
+
+        private static void ClassifySliceBehavior(List<Sample> slice, double dpiScale, out string key, out string label)
         {
             double totalMove = 0, downMove = 0;
             int clicks = 0;
@@ -585,7 +740,7 @@ namespace AimTrace
             long downUs = -1;
             foreach (var s in slice)
             {
-                double d = s.HasMotion ? Math.Sqrt(s.X * s.X + s.Y * s.Y) : 0;
+                double d = s.HasMotion ? Math.Sqrt(s.X * s.X + s.Y * s.Y) * dpiScale : 0;
                 totalMove += d;
                 if (down) downMove += d;
                 if (s.Down) { clicks++; down = true; downUs = s.TimeUs; }
@@ -602,8 +757,18 @@ namespace AimTrace
 
             if (holdRatio >= 0.45)
             {
-                key = "proj_tracking";
-                label = "动态跟枪类项目 (Tracking)";
+                int holdBursts;
+                double burstRate = DetectHoldFlickBurstRate(slice, dpiScale, out holdBursts);
+                if (burstRate >= 0.50 && holdBursts >= 6)
+                {
+                    key = "proj_switching";
+                    label = "目标切换 / 扫转项目 (Target Switching)";
+                }
+                else
+                {
+                    key = "proj_tracking";
+                    label = "动态跟枪类项目 (Tracking)";
+                }
             }
             else if (holdRatio >= 0.18 && clicks >= 12)
             {
@@ -661,7 +826,7 @@ namespace AimTrace
             {
                 string scenario = null;
                 double score = 0;
-                int hits = 0, misses = 0;
+                int hits = 0, misses = 0, dpi = 0;
                 TimeSpan? startTod = null;
 
                 foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
@@ -675,6 +840,8 @@ namespace AimTrace
                         int.TryParse(line.Substring("Hit Count:,".Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out hits);
                     else if (line.StartsWith("Miss Count:,", StringComparison.OrdinalIgnoreCase))
                         int.TryParse(line.Substring("Miss Count:,".Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out misses);
+                    else if (line.StartsWith("DPI:,", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line.Substring("DPI:,".Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out dpi);
                     else if (line.StartsWith("Challenge Start:,", StringComparison.OrdinalIgnoreCase))
                     {
                         TimeSpan ts;
@@ -700,6 +867,7 @@ namespace AimTrace
                     HitCount = hits,
                     MissCount = misses,
                     AccuracyPct = accPct,
+                    Dpi = dpi,
                     StartLocal = startLocal,
                     EndLocal = endLocal,
                     DurationSec = dur
@@ -813,14 +981,48 @@ namespace AimTrace
             return 50.0;
         }
 
+        // Explicit archetype classification: Target Switching (voxTS / controlTS / Pokeball) checked BEFORE Tracking!
+        public static string ClassifyScenarioArchetype(string lowerName)
+        {
+            if (string.IsNullOrEmpty(lowerName)) return "";
+            string n = lowerName.Trim();
+
+            // 1. Hold-M1 Target Switching & Pokeball (MUST NOT be misclassified as pure Tracking!)
+            bool isStaticTargetsSmall = n.Contains("1w4ts") || n.Contains("1w5ts") || n.Contains("1w6ts") ||
+                                        n.Contains("1w3ts") || n.Contains("1w2ts") || n.Contains("1wall");
+            if (!isStaticTargetsSmall)
+            {
+                if (n.Contains("voxts") || n.Contains("controlts") || n.Contains("controltx") ||
+                    n.Contains("psalmts") || n.Contains("kints") || n.Contains("patts") ||
+                    n.Contains("devts") || n.Contains("skyts") || n.Contains("evats") ||
+                    n.Contains("novats") || n.Contains("b180t") || n.Contains("pokeball") ||
+                    n.Contains("switch") || n.Contains("targetswitch") || n.Contains(" ts") ||
+                    n.EndsWith("ts") || n.EndsWith("tx"))
+                    return "target_switching";
+            }
+
+            // 2. Pure Continuous Tracking
+            if (n.Contains("controlsphere") || n.Contains("smoothbot") || n.Contains("smoothsphere") ||
+                n.Contains("centering") || n.Contains("sphere") || n.Contains("smooth") ||
+                n.Contains("track") || n.Contains("air ") || n.StartsWith("air") ||
+                n.Contains("plaza") || n.Contains("strafe") || n.Contains("preciseorb") ||
+                n.Contains("pgti") || n.Contains("reactive") || n.Contains("whisphere") ||
+                n.Contains("cloverraw"))
+                return "tracking";
+
+            // 3. Static / Dynamic Clicking
+            if (isStaticTargetsSmall || n.Contains("ww4t") || n.Contains("ww3t") ||
+                n.Contains("sixshot") || n.Contains("gridshot") || n.Contains("pasu") ||
+                n.Contains("reflex") || n.Contains("microshot") || n.Contains("popcorn") ||
+                n.Contains("floating heads") || n.Contains("spidershot") || n.Contains("b180"))
+                return "static_clicking";
+
+            return "";
+        }
+
         public static bool IsTrackingScenarioName(string lowerName)
         {
-            if (string.IsNullOrEmpty(lowerName)) return false;
-            return lowerName.Contains("sphere") || lowerName.Contains("smooth") ||
-                   lowerName.Contains("track") || lowerName.Contains("center") ||
-                   lowerName.Contains("air") || lowerName.Contains("plaza") ||
-                   lowerName.Contains("strafe") || lowerName.Contains("orb") ||
-                   lowerName.Contains("pgti") || lowerName.Contains("reactive");
+            return ClassifyScenarioArchetype(lowerName) == "tracking";
         }
 
         private static string NormalizeKey(string text)

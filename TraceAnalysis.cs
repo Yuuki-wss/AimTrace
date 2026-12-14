@@ -34,6 +34,11 @@ namespace AimTrace
         public double trackingCleanRevPct { get; set; }
         public double trackingSpeedCvPct { get; set; }
         public double trackingEnduranceDrift { get; set; }
+        public int normalizedDpi { get; set; }         // DPI used for physical-scale normalization (equivalent to 800-DPI counts)
+        public double holdFlickBurstRate { get; set; } // Ballistic flick bursts/sec while M1 held (distinguishes voxTS/Pokeball from Tracking)
+        public string primaryProjectKey { get; set; }  // Active isolated focus project key
+        public string primaryScopeLabel { get; set; }  // Transparent scope badge (e.g. "主雷达聚焦：Controlsphere · 已隔离其他项目")
+        public string fatigueScopeNote { get; set; }   // Explains intra-project fatigue calculation
         public string pbModeLabel { get; set; }
         public long intervalMs { get; set; }
         public double[][] timeline { get; set; }
@@ -245,240 +250,220 @@ namespace AimTrace
             long maxTimeUs = durationUsOverride;
             if (totalSamples > 0 && sampleList[totalSamples - 1].TimeUs > maxTimeUs)
                 maxTimeUs = sampleList[totalSamples - 1].TimeUs;
+            double totalSec = maxTimeUs / 1000000.0;
 
+            // 1. Resolve true physical DPI FIRST (KovaaK's Stats DPI -> User/Aimlabs DPI -> 800) so ALL thresholds are 100% DPI-invariant!
+            int kvDpi = RoundComparisonEngine.DetectSessionKovaaksDpi(source, sessionStartLocal, totalSec);
+            int profDpi = (sensProfile != null && sensProfile.dpi >= 100 && sensProfile.dpi <= 32000) ? sensProfile.dpi : 0;
+            int effectiveDpi = kvDpi >= 100 ? kvDpi : (profDpi >= 100 ? profDpi : 800);
+            double dpiScale = 800.0 / effectiveDpi;
+
+            // 2. Segment valid rounds & projects FIRST (filtering <22s aborts & isolating each project's samples!)
+            Dictionary<string, List<Sample>> projectSampleMap;
+            var comparison = RoundComparisonEngine.Build(
+                sampleList,
+                source,
+                sessionStartLocal,
+                dpiScale,
+                projectHistory,
+                out updatedProjectHistory,
+                out projectSampleMap);
+
+            // 3. Determine clean Primary Focus Project (eliminates mixed-playlist radar/tension/fatigue contamination!)
+            ProjectComparison primaryProj = null;
+            List<Sample> analysisSamples = sampleList;
+            string primaryArchetypeHint = "";
+            string primaryScopeLabel = "";
+            string fatigueScopeNote = "同项目内部前后半程对比（已隔离不同场景，杜绝混合清单假疲劳）";
+            double? intraProjectFatigueOverride = null;
+
+            if (comparison != null && comparison.projects != null && comparison.projects.Count > 0)
+            {
+                primaryProj = comparison.projects
+                    .OrderByDescending(p => p.totalDurationSec)
+                    .ThenBy(p => p.topPercentile)
+                    .First();
+
+                List<Sample> isolated;
+                if (projectSampleMap.TryGetValue(primaryProj.projectKey, out isolated) && isolated != null && isolated.Count >= 40)
+                {
+                    analysisSamples = isolated;
+                    primaryArchetypeHint = primaryProj.archetype ?? "";
+                    if (primaryProj.roundCount >= 2)
+                        intraProjectFatigueOverride = primaryProj.intraFatigueDrift;
+
+                    if (comparison.projects.Count >= 2)
+                    {
+                        primaryScopeLabel = "主雷达与紧张度已隔离聚焦【" + primaryProj.cleanName + "】（共 " + primaryProj.roundCount + " 轮），避免混合歌单交叉污染；点击下方项目标签可切换查看任意项目的独立六维！";
+                    }
+                    else
+                    {
+                        primaryScopeLabel = "当前聚焦项目：" + primaryProj.cleanName + "（" + primaryProj.roundCount + " 轮完整有效数据 · DPI " + effectiveDpi + " 物理归一化）";
+                    }
+                }
+            }
+
+            // Build full-session timeline & click plots for the Interactive Replay Lab (using DPI-normalized coordinates)
             double durationMs = maxTimeUs / 1000.0;
             int binCount = Math.Max(1, (int)(maxTimeUs / (IntervalMs * 1000)) + 1);
-            if (binCount > 180000) binCount = 180000; // cap at 1 hour of 20ms bins
+            if (binCount > 180000) binCount = 180000;
 
-            var timeline = new double[binCount][];
-            var moves = new Queue<Sample>();
-            var allClicks = new List<ClickTrace>();
-
-            int clicks = 0;
-            long activeDownUs = -1;
-            var holdDurationsMs = new List<double>();
-            double totalMove = 0.0;
-            double moveWhileDown = 0.0;
-            var clickTimesMs = new List<double>();
-
-            // First pass: map click index -> hold duration
-            var clickHoldByIndex = new Dictionary<int, double>();
-            int downIdx = 0;
-            int currentDownClick = -1;
+            var fullTimeline = new double[binCount][];
+            var fullMoves = new Queue<Sample>();
+            var fullClicks = new List<ClickTrace>();
+            int fullClickCount = 0;
+            long fullDownUs = -1;
+            var fullClickHold = new Dictionary<int, double>();
+            int fullDownClick = -1;
 
             foreach (var s in sampleList)
             {
+                double sx = s.X * dpiScale;
+                double sy = s.Y * dpiScale;
+                double step = Length(sx, sy);
                 int bin = (int)(s.TimeUs / (IntervalMs * 1000));
                 if (bin >= 0 && bin < binCount)
                 {
-                    if (timeline[bin] == null) timeline[bin] = new double[4];
-                    timeline[bin][0] += s.X;
-                    timeline[bin][1] += s.Y;
-                    double step = Length(s.X, s.Y);
-                    timeline[bin][2] += step;
-                    totalMove += step;
-                    if (activeDownUs >= 0) moveWhileDown += step;
-                    if (s.Down) timeline[bin][3] += 1;
+                    if (fullTimeline[bin] == null) fullTimeline[bin] = new double[4];
+                    fullTimeline[bin][0] += sx;
+                    fullTimeline[bin][1] += sy;
+                    fullTimeline[bin][2] += step;
+                    if (s.Down) fullTimeline[bin][3] += 1;
                 }
-                else
-                {
-                    double step = Length(s.X, s.Y);
-                    totalMove += step;
-                    if (activeDownUs >= 0) moveWhileDown += step;
-                }
-
                 if (s.HasMotion)
                 {
-                    moves.Enqueue(s);
-                    while (moves.Count > 0 && s.TimeUs - moves.Peek().TimeUs > LookbackUs)
-                        moves.Dequeue();
+                    fullMoves.Enqueue(s);
+                    while (fullMoves.Count > 0 && s.TimeUs - fullMoves.Peek().TimeUs > LookbackUs)
+                        fullMoves.Dequeue();
                 }
-
                 if (s.Down)
                 {
-                    clicks++;
-                    downIdx = clicks;
-                    currentDownClick = downIdx;
-                    activeDownUs = s.TimeUs;
-                    clickTimesMs.Add(s.TimeUs / 1000.0);
-                    ClickTrace trace = AnalyzeClick(moves, s.TimeUs, clicks);
-                    allClicks.Add(trace);
-                    moves.Clear();
+                    fullClickCount++;
+                    fullDownClick = fullClickCount;
+                    fullDownUs = s.TimeUs;
+                    fullClicks.Add(AnalyzeClick(fullMoves, s.TimeUs, fullClickCount, dpiScale));
+                    fullMoves.Clear();
                 }
-
-                if (s.Up && activeDownUs >= 0)
+                if (s.Up && fullDownUs >= 0)
                 {
-                    double hold = Math.Max(0.0, (s.TimeUs - activeDownUs) / 1000.0);
-                    holdDurationsMs.Add(hold);
-                    if (currentDownClick > 0) clickHoldByIndex[currentDownClick] = hold;
-                    activeDownUs = -1;
-                    currentDownClick = -1;
+                    double hold = Math.Max(0.0, (s.TimeUs - fullDownUs) / 1000.0);
+                    if (fullDownClick > 0) fullClickHold[fullDownClick] = hold;
+                    fullDownUs = -1;
+                    fullDownClick = -1;
                 }
             }
-
-            // Round timeline numbers cleanly to keep JSON compact
-            for (int i = 0; i < timeline.Length; i++)
+            for (int i = 0; i < fullTimeline.Length; i++)
             {
-                if (timeline[i] != null)
+                if (fullTimeline[i] != null)
                 {
-                    timeline[i][2] = Math.Round(timeline[i][2], 2);
+                    fullTimeline[i][0] = Math.Round(fullTimeline[i][0], 2);
+                    fullTimeline[i][1] = Math.Round(fullTimeline[i][1], 2);
+                    fullTimeline[i][2] = Math.Round(fullTimeline[i][2], 2);
                 }
             }
-
-            foreach (var ct in allClicks)
+            foreach (var ct in fullClicks)
             {
                 double h;
-                if (clickHoldByIndex.TryGetValue(ct.number, out h))
-                    ct.holdMs = Math.Round(h, 1);
+                if (fullClickHold.TryGetValue(ct.number, out h)) ct.holdMs = Math.Round(h, 1);
             }
 
-            // Aggregate shot statistics
-            var efficiencies = new List<double>();
-            var durations = new List<double>();
-            var peakSpeeds = new List<double>();
-            var reverseRatios = new List<double>();
-            var lateRatios = new List<double>();
-
-            int usefulShots = 0;
-            int reverseShots = 0;
-            int severeOvershootShots = 0;
-            int minorCorrectShots = 0;
-            int longShots = 0;
-            int lateShots = 0;
-            int curvedShots = 0;
-
-            var firstHalfEff = new List<double>();
-            var secondHalfEff = new List<double>();
-
-            for (int i = 0; i < allClicks.Count; i++)
-            {
-                var ct = allClicks[i];
-                if (ct.efficiency.HasValue)
-                {
-                    usefulShots++;
-                    efficiencies.Add(ct.efficiency.Value);
-                    durations.Add(ct.durationMs);
-                    if (ct.peakSpeed > 0) peakSpeeds.Add(ct.peakSpeed);
-                    if (ct.reverseRatio.HasValue) reverseRatios.Add(ct.reverseRatio.Value);
-                    if (ct.path > 0) lateRatios.Add(ct.last50 / ct.path);
-
-                    double revVal = ct.reverse.HasValue ? ct.reverse.Value : 0.0;
-                    double revRatio = ct.reverseRatio.HasValue ? ct.reverseRatio.Value : 0.0;
-                    // Realistic 3-tier human overshoot definition:
-                    // Severe: >=45 counts AND >=26% of target distance
-                    // Significant: >=22 counts AND >=14% of target distance
-                    // Normal secondary micro-correction: 6..22 counts OR <14% (normal human aiming, NOT penalized!)
-                    bool isSevere = revVal >= 45.0 && revRatio >= 0.26;
-                    bool isSig = revVal >= 22.0 && revRatio >= 0.14;
-                    bool isMinor = !isSig && revVal >= 6.0;
-                    if (isSevere) severeOvershootShots++;
-                    if (isSig) reverseShots++;
-                    if (isMinor) minorCorrectShots++;
-
-                    bool isCurved = ct.efficiency.Value < 0.82;
-                    if (isCurved) curvedShots++;
-
-                    if (ct.path >= 25.0)
-                    {
-                        longShots++;
-                        if (ct.last50 >= ct.path * 0.20)
-                            lateShots++;
-                    }
-
-                    if (i < allClicks.Count / 2) firstHalfEff.Add(ct.efficiency.Value);
-                    else secondHalfEff.Add(ct.efficiency.Value);
-                }
-            }
-
-            // Tracking smoothness & velocity spike analysis from 20ms bins
-            double smoothnessIndex;
-            double spikeRate;
-            AnalyzeSmoothness(timeline, out smoothnessIndex, out spikeRate);
-
-            // Consistency IQR & Fatigue drift
-            double effIqr = ComputeIqr(efficiencies);
-            double fatigueDriftPct = 0.0;
-            double? m1 = Median(firstHalfEff);
-            double? m2 = Median(secondHalfEff);
-            if (m1.HasValue && m2.HasValue && firstHalfEff.Count >= 6 && secondHalfEff.Count >= 6)
-                fatigueDriftPct = Math.Round((m2.Value - m1.Value) * 100.0, 1);
-
-            double holdMoveRatio = totalMove > 0 ? Math.Round(moveWhileDown / totalMove, 4) : 0.0;
-            double? medHoldMs = Median(holdDurationsMs);
-            double? medEff = Median(efficiencies);
-            double? medDur = Median(durations);
-            double? medPeak = Median(peakSpeeds);
-            double? medRevRatio = Median(reverseRatios);
-            double? medLateRatio = Median(lateRatios);
-
-            // Inter-shot rhythm CV (filter gaps between 120ms and 1800ms representing active bursts)
-            var activeIntervals = new List<double>();
-            for (int i = 1; i < clickTimesMs.Count; i++)
-            {
-                double gap = clickTimesMs[i] - clickTimesMs[i - 1];
-                if (gap >= 120.0 && gap <= 1800.0) activeIntervals.Add(gap);
-            }
-            double rhythmCv = ComputeCv(activeIntervals);
-
-            // Uniformly sample shots for plots if > MaximumClickPlots
             List<ClickTrace> plotShots;
-            if (allClicks.Count <= MaximumClickPlots)
+            if (fullClicks.Count <= MaximumClickPlots)
             {
-                plotShots = allClicks;
+                plotShots = fullClicks;
             }
             else
             {
                 plotShots = new List<ClickTrace>(MaximumClickPlots);
-                double stride = (double)(allClicks.Count - 1) / (MaximumClickPlots - 1);
+                double stride = (double)(fullClicks.Count - 1) / (MaximumClickPlots - 1);
                 for (int i = 0; i < MaximumClickPlots; i++)
                 {
                     int idx = (int)Math.Round(i * stride);
-                    if (idx >= allClicks.Count) idx = allClicks.Count - 1;
-                    plotShots.Add(allClicks[idx]);
+                    if (idx >= fullClicks.Count) idx = fullClicks.Count - 1;
+                    plotShots.Add(fullClicks[idx]);
                 }
             }
 
-            var report = new ReportData
+            // 4. Analyze Primary Focus Project samples cleanly (DPI-normalized, mode-pure, true intra-project fatigue!)
+            var report = BuildCore(
+                analysisSamples,
+                source,
+                recordedAt,
+                0,
+                string.IsNullOrWhiteSpace(defaultGrip) ? "relaxed_claw" : defaultGrip,
+                dpiScale,
+                primaryArchetypeHint,
+                intraProjectFatigueOverride,
+                previousPb,
+                out nextPb);
+
+            report.durationMs = Math.Round(durationMs, 2);
+            report.samples = totalSamples;
+            report.normalizedDpi = effectiveDpi;
+            report.intervalMs = IntervalMs;
+            report.timeline = fullTimeline;
+            report.shots = plotShots;
+            report.primaryProjectKey = primaryProj != null ? primaryProj.projectKey : "";
+            report.primaryScopeLabel = !string.IsNullOrEmpty(primaryScopeLabel)
+                ? primaryScopeLabel
+                : ("DPI " + effectiveDpi + " 物理尺度归一化分析");
+            report.fatigueScopeNote = fatigueScopeNote;
+            report.comparison = comparison;
+
+            // 5. Build isolated per-project RadarView for EVERY project (powers instant project switcher in HTML!)
+            if (comparison != null && comparison.projects != null && comparison.projects.Count > 0)
             {
-                defaultGrip = string.IsNullOrWhiteSpace(defaultGrip) ? "relaxed_claw" : defaultGrip,
-                source = source,
-                recordedAt = recordedAt,
-                durationMs = Math.Round(durationMs, 2),
-                samples = totalSamples,
-                clicks = clicks,
-                usefulShots = usefulShots,
-                reverseShots = reverseShots,
-                severeOvershootShots = severeOvershootShots,
-                minorCorrectShots = minorCorrectShots,
-                longShots = longShots,
-                lateShots = lateShots,
-                curvedShots = curvedShots,
-                medianEfficiency = medEff.HasValue ? (double?)Math.Round(medEff.Value, 4) : null,
-                medianDurationMs = medDur.HasValue ? (double?)Math.Round(medDur.Value, 1) : null,
-                medianPeakSpeed = medPeak.HasValue ? (double?)Math.Round(medPeak.Value, 0) : null,
-                medianReverseRatio = medRevRatio.HasValue ? (double?)Math.Round(medRevRatio.Value, 4) : null,
-                medianLateRatio = medLateRatio.HasValue ? (double?)Math.Round(medLateRatio.Value, 4) : null,
-                medianHoldMs = medHoldMs.HasValue ? (double?)Math.Round(medHoldMs.Value, 1) : null,
-                holdMoveRatio = holdMoveRatio,
-                smoothnessIndex = Math.Round(smoothnessIndex, 1),
-                spikeRate = Math.Round(spikeRate, 4),
-                consistencyIqr = Math.Round(effIqr, 4),
-                fatigueDriftPct = fatigueDriftPct,
-                intervalMs = IntervalMs,
-                timeline = timeline,
-                shots = plotShots
-            };
+                foreach (var p in comparison.projects)
+                {
+                    List<Sample> pSamples;
+                    if (!projectSampleMap.TryGetValue(p.projectKey, out pSamples) || pSamples == null || pSamples.Count < 40)
+                        continue;
 
-            // 1. Hand Tension first (so Micro / Tracking Tension scores use real hand tension!)
-            report.tension = AnalyzeHandTension(sampleList, report, allClicks, maxTimeUs);
-            // 2. Global Percentile, Dual-Mode PB-100% Radar (Clicking vs Tracking), Coach & Targeted Drills
-            BuildCoachingEngine(report, timeline, allClicks, rhythmCv, activeIntervals.Count, previousPb, out nextPb);
-            // 3. Dynamic Sensitivity Tuner
-            report.sensitivity = AnalyzeSensitivity(report, sensProfile, sensHistory);
-            // 4. Per-Project Round Comparison & Aborted-Run Filtering
-            report.comparison = RoundComparisonEngine.Build(sampleList, source, sessionStartLocal, projectHistory, out updatedProjectHistory);
+                    ReportData pData;
+                    if (primaryProj != null && p.projectKey == primaryProj.projectKey)
+                    {
+                        pData = report;
+                    }
+                    else
+                    {
+                        PersonalBestRadar tmpPb;
+                        double? pFatigue = p.roundCount >= 2 ? (double?)p.intraFatigueDrift : null;
+                        pData = BuildCore(pSamples, source, recordedAt, 0, report.defaultGrip, dpiScale, p.archetype ?? "", pFatigue, previousPb, out tmpPb);
+                    }
 
-            // 5. Highlight the Best-Ranked Project from this session (e.g. "非常好！本次你的 ww4t Voltaic 位于前 4%")
+                    p.radarView = new ProjectRadarView
+                    {
+                        projectKey = p.projectKey,
+                        projectName = p.projectName,
+                        styleKey = pData.styleKey,
+                        styleLabel = pData.styleLabel,
+                        pbModeLabel = pData.pbModeLabel,
+                        durationMs = Math.Round(p.totalDurationSec * 1000.0, 1),
+                        clicks = pData.clicks,
+                        usefulShots = pData.usefulShots,
+                        holdMoveRatio = pData.holdMoveRatio,
+                        smoothnessIndex = pData.smoothnessIndex,
+                        medianEfficiency = pData.medianEfficiency,
+                        medianDurationMs = pData.medianDurationMs,
+                        trackingReversals = pData.trackingReversals,
+                        trackingCleanRevPct = pData.trackingCleanRevPct,
+                        fatigueDriftPct = pData.fatigueDriftPct,
+                        fatigueNote = p.roundCount >= 2
+                            ? ("仅对比本项目 " + p.roundCount + " 轮前后半程（已隔离其他项目）")
+                            : "仅对比本轮内部前半程 vs 后半程",
+                        tensionIndex = pData.tension != null ? pData.tension.index : 0,
+                        tensionLabel = pData.tension != null ? pData.tension.label : "正常",
+                        scoreItems = pData.scoreItems
+                    };
+                }
+            }
+
+            // 6. Dynamic Sensitivity Tuner (using DPI-normalized, mode-pure primary project metrics!)
+            var effectiveProf = sensProfile ?? SensitivityDetector.AutoDetect(source);
+            if (effectiveProf != null && effectiveProf.dpi < 100) effectiveProf.dpi = effectiveDpi;
+            report.sensitivity = AnalyzeSensitivity(report, effectiveProf, sensHistory);
+
+            // 7. Highlight the Best-Ranked Project from this session
             ApplyBestProjectSpotlight(report);
 
             return report;
@@ -565,25 +550,17 @@ namespace AimTrace
             double? inGameScore,
             double? accuracyPct,
             string scenarioHint,
+            double dpiScale,
             string recordedAt)
         {
-            var sub = BuildCore(slice, "Round", recordedAt, 0, "relaxed_claw", null, null, false);
+            string archHint = RoundComparisonEngine.ClassifyScenarioArchetype((scenarioHint ?? "").ToLowerInvariant());
+            PersonalBestRadar dummyPb;
+            var sub = BuildCore(slice, "Round", recordedAt, 0, "relaxed_claw", dpiScale, archHint, null, null, out dummyPb);
             double sigOvPct = sub.usefulShots > 0 ? Math.Round(100.0 * sub.reverseShots / sub.usefulShots, 1) : 0.0;
             double minorPct = sub.usefulShots > 0 ? Math.Round(100.0 * sub.minorCorrectShots / sub.usefulShots, 1) : 0.0;
 
-            // Mode-aware round score: tracking scenarios use dedicated tracking kinematics!
-            bool isTrackingHint = RoundComparisonEngine.IsTrackingScenarioName((scenarioHint ?? "").ToLowerInvariant()) || sub.holdMoveRatio >= 0.42 || sub.styleKey == "tracking";
+            bool isTrackingHint = archHint == "tracking" || (string.IsNullOrEmpty(archHint) && sub.styleKey == "tracking");
             int roundAimScore = sub.overallScore;
-            if (isTrackingHint && sub.styleKey != "tracking" && sub.scoreItems != null)
-            {
-                var smoothIt = sub.scoreItems.FirstOrDefault(x => x.key == "smoothness" || x.key == "tr_smoothness");
-                var stopIt = sub.scoreItems.FirstOrDefault(x => x.key == "stopping" || x.key == "tr_strafe_react");
-                int sm = smoothIt != null ? smoothIt.score : 68;
-                int st = stopIt != null ? stopIt.score : 68;
-                int tenScore = sub.tension != null ? (int)Math.Round(Clamp(96.0 - sub.tension.index * 0.62, 36.0, 94.0)) : 72;
-                roundAimScore = (int)Math.Round(Clamp(sm * 0.50 + tenScore * 0.30 + st * 0.20, 34.0, 95.0));
-            }
-
             double primary = (inGameScore.HasValue && inGameScore.Value > 0) ? Math.Round(inGameScore.Value, 1) : roundAimScore;
 
             return new RoundMetric
@@ -617,16 +594,19 @@ namespace AimTrace
             string recordedAt,
             long durationUsOverride,
             string defaultGrip,
-            SensitivityProfile sensProfile,
-            List<SensHistoryEntry> sensHistory,
-            bool includePlots)
+            double dpiScale,
+            string archetypeHint,
+            double? intraFatigueOverride,
+            PersonalBestRadar previousPb,
+            out PersonalBestRadar nextPb)
         {
+            nextPb = previousPb;
             int totalSamples = sampleList.Count;
             long maxTimeUs = durationUsOverride;
             if (totalSamples > 0 && sampleList[totalSamples - 1].TimeUs > maxTimeUs)
                 maxTimeUs = sampleList[totalSamples - 1].TimeUs;
             double durationMs = maxTimeUs / 1000.0;
-            int binCount = Math.Max(1, Math.Min(60000, (int)(maxTimeUs / (IntervalMs * 1000)) + 1));
+            int binCount = Math.Max(1, Math.Min(180000, (int)(maxTimeUs / (IntervalMs * 1000)) + 1));
             var timeline = new double[binCount][];
             var moves = new Queue<Sample>();
             var allClicks = new List<ClickTrace>();
@@ -638,12 +618,14 @@ namespace AimTrace
 
             foreach (var s in sampleList)
             {
+                double sx = s.X * dpiScale;
+                double sy = s.Y * dpiScale;
                 int bin = (int)(s.TimeUs / (IntervalMs * 1000));
-                double step = s.HasMotion ? Length(s.X, s.Y) : 0.0;
+                double step = s.HasMotion ? Length(sx, sy) : 0.0;
                 if (bin >= 0 && bin < binCount)
                 {
                     if (timeline[bin] == null) timeline[bin] = new double[4];
-                    timeline[bin][0] += s.X; timeline[bin][1] += s.Y; timeline[bin][2] += step;
+                    timeline[bin][0] += sx; timeline[bin][1] += sy; timeline[bin][2] += step;
                     if (s.Down) timeline[bin][3] += 1;
                 }
                 totalMove += step;
@@ -658,7 +640,7 @@ namespace AimTrace
                     clicks++;
                     activeDownUs = s.TimeUs;
                     clickTimesMs.Add(s.TimeUs / 1000.0);
-                    allClicks.Add(AnalyzeClick(moves, s.TimeUs, clicks));
+                    allClicks.Add(AnalyzeClick(moves, s.TimeUs, clicks, dpiScale));
                     moves.Clear();
                 }
                 if (s.Up && activeDownUs >= 0)
@@ -670,6 +652,7 @@ namespace AimTrace
 
             var efficiencies = new List<double>();
             var durations = new List<double>();
+            var peakSpeeds = new List<double>();
             var reverseRatios = new List<double>();
             var lateRatios = new List<double>();
             int usefulShots = 0, reverseShots = 0, severeOvershootShots = 0, minorCorrectShots = 0, longShots = 0, lateShots = 0, curvedShots = 0;
@@ -683,6 +666,7 @@ namespace AimTrace
                     usefulShots++;
                     efficiencies.Add(ct.efficiency.Value);
                     durations.Add(ct.durationMs);
+                    if (ct.peakSpeed > 0) peakSpeeds.Add(ct.peakSpeed);
                     if (ct.reverseRatio.HasValue) reverseRatios.Add(ct.reverseRatio.Value);
                     if (ct.path > 0) lateRatios.Add(ct.last50 / ct.path);
                     double rv = ct.reverse.HasValue ? ct.reverse.Value : 0.0;
@@ -699,9 +683,16 @@ namespace AimTrace
             AnalyzeSmoothness(timeline, out smoothnessIndex, out spikeRate);
             double effIqr = ComputeIqr(efficiencies);
             double fatigueDriftPct = 0.0;
-            double? m1 = Median(firstHalfEff), m2 = Median(secondHalfEff);
-            if (m1.HasValue && m2.HasValue && firstHalfEff.Count >= 4 && secondHalfEff.Count >= 4)
-                fatigueDriftPct = Math.Round((m2.Value - m1.Value) * 100.0, 1);
+            if (intraFatigueOverride.HasValue)
+            {
+                fatigueDriftPct = Math.Round(intraFatigueOverride.Value, 1);
+            }
+            else
+            {
+                double? m1 = Median(firstHalfEff), m2 = Median(secondHalfEff);
+                if (m1.HasValue && m2.HasValue && firstHalfEff.Count >= 4 && secondHalfEff.Count >= 4)
+                    fatigueDriftPct = Math.Round((m2.Value - m1.Value) * 100.0, 1);
+            }
 
             var activeIntervals = new List<double>();
             for (int i = 1; i < clickTimesMs.Count; i++)
@@ -711,11 +702,22 @@ namespace AimTrace
             }
             double rhythmCv = ComputeCv(activeIntervals);
 
+            int holdBursts;
+            double holdBurstRate = RoundComparisonEngine.DetectHoldFlickBurstRate(sampleList, dpiScale, out holdBursts);
+
+            double? medEff = Median(efficiencies);
+            double? medDur = Median(durations);
+            double? medPeak = Median(peakSpeeds);
+            double? medRev = Median(reverseRatios);
+            double? medLate = Median(lateRatios);
+            double? medHold = Median(holdDurationsMs);
+
             var subReport = new ReportData
             {
+                defaultGrip = string.IsNullOrWhiteSpace(defaultGrip) ? "relaxed_claw" : defaultGrip,
                 source = source,
                 recordedAt = recordedAt,
-                durationMs = durationMs,
+                durationMs = Math.Round(durationMs, 2),
                 samples = totalSamples,
                 clicks = clicks,
                 usefulShots = usefulShots,
@@ -725,24 +727,25 @@ namespace AimTrace
                 longShots = longShots,
                 lateShots = lateShots,
                 curvedShots = curvedShots,
-                medianEfficiency = Median(efficiencies),
-                medianDurationMs = Median(durations),
-                medianReverseRatio = Median(reverseRatios),
-                medianLateRatio = Median(lateRatios),
-                medianHoldMs = Median(holdDurationsMs),
-                holdMoveRatio = totalMove > 0 ? moveWhileDown / totalMove : 0.0,
-                smoothnessIndex = smoothnessIndex,
-                spikeRate = spikeRate,
-                consistencyIqr = effIqr,
+                medianEfficiency = medEff.HasValue ? (double?)Math.Round(medEff.Value, 4) : null,
+                medianDurationMs = medDur.HasValue ? (double?)Math.Round(medDur.Value, 1) : null,
+                medianPeakSpeed = medPeak.HasValue ? (double?)Math.Round(medPeak.Value, 0) : null,
+                medianReverseRatio = medRev.HasValue ? (double?)Math.Round(medRev.Value, 4) : null,
+                medianLateRatio = medLate.HasValue ? (double?)Math.Round(medLate.Value, 4) : null,
+                medianHoldMs = medHold.HasValue ? (double?)Math.Round(medHold.Value, 1) : null,
+                holdMoveRatio = totalMove > 0 ? Math.Round(moveWhileDown / totalMove, 4) : 0.0,
+                holdFlickBurstRate = Math.Round(holdBurstRate, 2),
+                smoothnessIndex = Math.Round(smoothnessIndex, 1),
+                spikeRate = Math.Round(spikeRate, 4),
+                consistencyIqr = Math.Round(effIqr, 4),
                 fatigueDriftPct = fatigueDriftPct
             };
-            subReport.tension = AnalyzeHandTension(sampleList, subReport, allClicks, maxTimeUs);
-            PersonalBestRadar dummyPb;
-            BuildCoachingEngine(subReport, timeline, allClicks, rhythmCv, activeIntervals.Count, null, out dummyPb);
+            subReport.tension = AnalyzeHandTension(sampleList, subReport, allClicks, maxTimeUs, dpiScale);
+            BuildCoachingEngine(subReport, timeline, allClicks, rhythmCv, activeIntervals.Count, archetypeHint, holdBurstRate, holdBursts, previousPb, out nextPb);
             return subReport;
         }
 
-        private static ClickTrace AnalyzeClick(Queue<Sample> moves, long clickTime, int number)
+        private static ClickTrace AnalyzeClick(Queue<Sample> moves, long clickTime, int number, double dpiScale)
         {
             var raw = moves.ToList();
             var segment = new List<Sample>();
@@ -761,13 +764,13 @@ namespace AimTrace
                 segment.Reverse();
             }
 
-            // Trim leading micro-jitter (< 1.5 counts/sample) before real flick start when segment is long
+            // Trim leading micro-jitter (< 3.0 normalized 800-DPI counts/sample) before real flick start
             if (segment.Count > 8)
             {
                 int trimStart = 0;
                 while (trimStart < segment.Count - 5)
                 {
-                    double step = Length(segment[trimStart].X, segment[trimStart].Y);
+                    double step = Length(segment[trimStart].X * dpiScale, segment[trimStart].Y * dpiScale);
                     if (step >= 3.0) break;
                     trimStart++;
                 }
@@ -787,10 +790,12 @@ namespace AimTrace
             for (int i = 0; i < segment.Count; i++)
             {
                 Sample s = segment[i];
-                double d = Length(s.X, s.Y);
+                double sx = s.X * dpiScale;
+                double sy = s.Y * dpiScale;
+                double d = Length(sx, sy);
                 path += d;
-                x += s.X;
-                y += s.Y;
+                x += sx;
+                y += sy;
                 if (clickTime - s.TimeUs <= 50000) last50 += d;
                 if (i > 0)
                 {
@@ -1124,11 +1129,14 @@ namespace AimTrace
             List<ClickTrace> allClicks,
             double rhythmCv,
             int rhythmSamples,
+            string archetypeHint,
+            double holdBurstRate,
+            int holdBursts,
             PersonalBestRadar prevPb,
             out PersonalBestRadar nextPb)
         {
             nextPb = prevPb;
-            // 1. Identify Training Style
+            // 1. Identify Training Style (Scenario archetype + Hold-M1 ballistic flick pulse detection!)
             bool noData = r.samples < 25;
             double revRate = r.usefulShots > 0 ? (double)r.reverseShots / r.usefulShots : 0.0;
             double lateRate = r.longShots > 0 ? (double)r.lateShots / r.longShots : 0.0;
@@ -1137,25 +1145,34 @@ namespace AimTrace
             double medDur = r.medianDurationMs.HasValue ? r.medianDurationMs.Value : 0.0;
             double medHold = r.medianHoldMs.HasValue ? r.medianHoldMs.Value : 0.0;
 
+            bool isHoldSwitching = archetypeHint == "target_switching" ||
+                (string.IsNullOrEmpty(archetypeHint) && r.holdMoveRatio >= 0.45 && holdBurstRate >= 0.50 && holdBursts >= 6);
+
             if (noData)
             {
                 r.styleKey = "insufficient";
                 r.styleLabel = "待采集有效样本";
                 r.styleDesc = "本次未捕获到足够的前台鼠标轨迹，请进入训练场景并保持游戏处于前台完成一轮训练。";
             }
-            else if (r.holdMoveRatio >= 0.45 || (medHold >= 240.0 && r.usefulShots < 120))
+            else if (isHoldSwitching)
+            {
+                r.styleKey = "target_switching";
+                r.styleLabel = "目标切换 / 扫转 · Target Switching";
+                r.styleDesc = "识别到长按左键配合高频爆发转火特征（如 voxTS / controlTS / Pokeball，长按转火脉冲 " + holdBurstRate.ToString("0.0", CultureInfo.InvariantCulture) + " 次/秒），已精准区分于纯跟枪模式。";
+            }
+            else if (archetypeHint == "tracking" || (string.IsNullOrEmpty(archetypeHint) && (r.holdMoveRatio >= 0.45 || (medHold >= 240.0 && r.usefulShots < 120))))
             {
                 r.styleKey = "tracking";
                 r.styleLabel = "动态跟枪 · Tracking";
-                r.styleDesc = "检测到大量按住左键的持续追踪轨迹，已自动切换为【动态跟枪专属六维评估】（平滑度、变向衔接、匀速控速、微抖抑制、握持松弛、续航稳定），不再套用静态点射的直度/急点标准。";
+                r.styleDesc = "检测到连续匀速追踪轨迹，已自动切换为【动态跟枪专属六维评估】（平滑度、变向衔接、匀速控速、微抖抑制、握持松弛、续航稳定），不再套用静态点射标准。";
             }
             else if (r.holdMoveRatio >= 0.22 && r.usefulShots >= 15)
             {
                 r.styleKey = "target_switching";
-                r.styleLabel = "目标切换 · Target Switching";
+                r.styleLabel = "目标切换 / 扫转 · Target Switching";
                 r.styleDesc = "检测到高频拉枪叠加短时持续追踪，重点评估快速转火、急停控枪与衔接稳定性。";
             }
-            else if (r.usefulShots >= 8)
+            else if (archetypeHint == "static_clicking" || r.usefulShots >= 8)
             {
                 r.styleKey = "static_clicking";
                 r.styleLabel = "静态点射 / 定位甩枪 · Clicking";
@@ -2414,7 +2431,7 @@ namespace AimTrace
             return (int)Math.Round(Clamp(pct, 1.0, 95.0));
         }
 
-        private static TensionAnalysis AnalyzeHandTension(List<Sample> samples, ReportData r, List<ClickTrace> allClicks, long maxTimeUs)
+        private static TensionAnalysis AnalyzeHandTension(List<Sample> samples, ReportData r, List<ClickTrace> allClicks, long maxTimeUs, double dpiScale)
         {
             var res = new TensionAnalysis
             {
@@ -2432,7 +2449,7 @@ namespace AimTrace
                 return res;
             }
 
-            // 1. Sample-level Micro-Jitter (rapid X/Y sign-flips during fine low-speed aiming) & 10-segment tension tracking
+            // 1. Sample-level Micro-Jitter (DPI-normalized to 800-DPI physical scale!) & 10-segment tension tracking
             int finePairs = 0;
             int jitterFlips = 0;
             int firstHalfFine = 0, firstHalfFlips = 0;
@@ -2444,7 +2461,7 @@ namespace AimTrace
 
             long midUs = maxTimeUs / 2;
 
-            // 2. Click-Impact Twitch (involuntary displacement within 0..+28ms after left_down when pre-click was settling)
+            // 2. Click-Impact Twitch (DPI-normalized physical displacement within 0..+28ms after left_down)
             int evaluatedClicks = 0;
             int twitchClicks = 0;
 
@@ -2457,10 +2474,10 @@ namespace AimTrace
 
                 if (dt > 0 && dt <= 35000 && prev.HasMotion && cur.HasMotion)
                 {
-                    double dPrev = Length(prev.X, prev.Y);
-                    double dCur = Length(cur.X, cur.Y);
-                    // Fine micro-control range (1..9 counts per poll)
-                    if (dPrev >= 1.0 && dPrev <= 9.0 && dCur >= 1.0 && dCur <= 9.0)
+                    double dPrev = Length(prev.X * dpiScale, prev.Y * dpiScale);
+                    double dCur = Length(cur.X * dpiScale, cur.Y * dpiScale);
+                    // Fine micro-control range normalized to physical distance (~0.03..0.28 mm per poll)
+                    if (dPrev >= 0.8 && dPrev <= 9.0 && dCur >= 0.8 && dCur <= 9.0)
                     {
                         finePairs++;
                         segFine[seg]++;
@@ -2488,20 +2505,18 @@ namespace AimTrace
                 {
                     evaluatedClicks++;
                     segClickTotal[seg]++;
-                    // Measure displacement in [t_down, t_down + 28ms] vs pre-click settle speed
                     double postDisp = 0.0;
                     for (int j = i; j < samples.Count; j++)
                     {
                         if (samples[j].TimeUs - cur.TimeUs > 28000) break;
-                        postDisp += Length(samples[j].X, samples[j].Y);
+                        postDisp += Length(samples[j].X * dpiScale, samples[j].Y * dpiScale);
                     }
                     double preDisp = 0.0;
                     for (int j = i - 1; j >= 0; j--)
                     {
                         if (cur.TimeUs - samples[j].TimeUs > 35000) break;
-                        preDisp += Length(samples[j].X, samples[j].Y);
+                        preDisp += Length(samples[j].X * dpiScale, samples[j].Y * dpiScale);
                     }
-                    // If player was relatively settled (< 16 counts in pre-35ms) OR jumped sharply right at click (>= 6 counts in 28ms)
                     if (postDisp >= 6.0 && (preDisp <= 18.0 || postDisp > preDisp * 0.95))
                     {
                         twitchClicks++;
@@ -2521,21 +2536,19 @@ namespace AimTrace
             double effDropPct = Math.Max(0.0, -r.fatigueDriftPct);
             double lateCreepPct = Math.Round(jitterCreepPct + effDropPct * 1.2, 1);
 
+            bool isPureTrackTension = r.holdMoveRatio >= 0.45 && r.holdFlickBurstRate < 0.50;
             // Convert each signal to 0-100 Tension Intensity (0 = super relaxed, 100 = death grip)
-            // Typical healthy micro-jitter flip rate in fine aim is ~8-16%; >22% noticeable; >32% severe
             int sJitter = (int)Math.Round(Clamp((microJitterRate - 0.06) * 280.0, 6.0, 98.0));
-            // Typical healthy click-twitch is <12%; 15-28% mild/moderate; >35% severe finger clenching
             int sTwitch = (int)Math.Round(Clamp((clickTwitchRate - 0.04) * 210.0, 5.0, 98.0));
-            // Stiff braking rebound: <10% relaxed, 15-25% noticeable, >30% severe
-            int sBrake = (int)Math.Round(Clamp(stiffBrakeRate * 240.0, 5.0, 98.0));
-            // Stiction / jerk spikes: <4% relaxed, 8-15% moderate, >18% severe
             int sStiction = (int)Math.Round(Clamp(stictionRate * 420.0 + Math.Max(0.0, 88.0 - r.smoothnessIndex) * 1.1, 6.0, 98.0));
-            // Late-session tension creep
+            int sBrake = isPureTrackTension
+                ? sStiction
+                : (int)Math.Round(Clamp(stiffBrakeRate * 240.0, 5.0, 98.0));
             int sCreep = (int)Math.Round(Clamp(22.0 + Math.Max(0.0, lateCreepPct) * 8.5, 8.0, 96.0));
 
-            int overallTension = (int)Math.Round(Clamp(
-                sJitter * 0.28 + sTwitch * 0.24 + sBrake * 0.22 + sStiction * 0.14 + sCreep * 0.12,
-                5.0, 99.0));
+            int overallTension = isPureTrackTension
+                ? (int)Math.Round(Clamp(sJitter * 0.40 + sStiction * 0.34 + sCreep * 0.16 + sTwitch * 0.10, 5.0, 99.0))
+                : (int)Math.Round(Clamp(sJitter * 0.28 + sTwitch * 0.24 + sBrake * 0.22 + sStiction * 0.14 + sCreep * 0.12, 5.0, 99.0));
 
             // 10-segment session tension curve
             for (int seg = 0; seg < 10; seg++)
@@ -2688,13 +2701,15 @@ namespace AimTrace
             else if (cm360 >= 23.0) sa.bandLabel = "中高敏腕流 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
             else sa.bandLabel = "高敏指腕 (" + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360°)";
 
-            // Compute dynamic sensitivity nudge from real trajectory kinematics
+            // Compute balanced, mode-aware, DPI-normalized bidirectional sensitivity advice (Lower / Keep / Higher)
             double revRate = r.usefulShots > 0 ? (double)r.reverseShots / r.usefulShots : 0.0;
+            double sevRate = r.usefulShots > 0 ? (double)r.severeOvershootShots / r.usefulShots : 0.0;
             double medEff = r.medianEfficiency.HasValue ? r.medianEfficiency.Value : 0.88;
             double medDur = r.medianDurationMs.HasValue ? r.medianDurationMs.Value : 380.0;
             double jitterRate = r.tension != null ? r.tension.microJitterRate : 0.08;
             double twitchRate = r.tension != null ? r.tension.clickTwitchRate : 0.10;
             int tensionIdx = r.tension != null ? r.tension.index : 30;
+            bool isTracking = r.styleKey == "tracking";
 
             double delta = 0.0;
 
@@ -2702,62 +2717,94 @@ namespace AimTrace
             {
                 sa.direction = "keep";
                 sa.directionLabel = "待采集训练轨迹";
-                sa.summary = "完成一轮练枪后，系统将结合你的过冲率、微调微颤与拉枪耗时动态给出微调区间建议。";
+                sa.summary = "完成一轮练枪后，系统将结合 DPI 归一化后的真实物理过冲、微颤与定位节奏动态给出双向微调建议。";
                 sa.reasons.Add("先完成一轮 60 秒静态点射或跟枪训练，即可生成个性化灵敏度分析。");
+            }
+            else if (isTracking)
+            {
+                // Dedicated Tracking Sensitivity Evaluation (NEVER uses static clicking overshoot!)
+                if (jitterRate >= 0.14 || (r.smoothnessIndex < 68.0 && r.spikeRate >= 0.05))
+                {
+                    delta -= 4.5;
+                    sa.reasons.Add("在 DPI " + dpi + " 物理归一化尺度下，跟枪微颤（" + (jitterRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）或速度尖峰略偏高，小幅放慢灵敏度可提升细小球贴合容错。");
+                }
+                if (cm360 > 0 && cm360 < 20.0)
+                {
+                    delta -= 4.0;
+                    sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极高腕流敏度，中远距离控制跟枪容错偏小。");
+                }
+
+                // Symmetric Higher-Sens triggers for Tracking!
+                if (jitterRate <= 0.105 && r.spikeRate <= 0.045)
+                {
+                    if (cm360 >= 50.0)
+                    {
+                        delta += 6.5;
+                        sa.reasons.Add("你的微抖抑制非常干净（" + (jitterRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），但当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于偏低臂流，打近身大角度变向跟枪容易手腕/手臂跟不上，建议尝试小幅提速。");
+                    }
+                    else if (cm360 >= 42.0 && r.trackingCleanRevPct < 78.0)
+                    {
+                        delta += 4.5;
+                        sa.reasons.Add("当前跟枪稳度余量充足，但 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 下高频变向衔接偏沉（流畅率 " + r.trackingCleanRevPct.ToString("0.0", CultureInfo.InvariantCulture) + "%），可尝试小幅调高灵敏度释放变向反拉速度。");
+                    }
+                }
             }
             else
             {
-                // 1. Overshoot & rebound pushes sens DOWN
-                if (revRate >= 0.24)
+                // Balanced Bidirectional Evaluation for Clicking & Target Switching (DPI-normalized!)
+                // --- Downward signals (excessive physical overshoot / fine instability) ---
+                if (revRate >= 0.22 || sevRate >= 0.08)
                 {
-                    delta -= 7.5;
-                    sa.reasons.Add("过冲回拉比例较高（" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），拉枪经常甩过目标再回拽，说明当前灵敏度可能略偏快，小幅降低灵敏度有助于把刹车刹稳。");
+                    delta -= 6.0;
+                    sa.reasons.Add("按 DPI " + dpi + " 物理归一化后，大幅过冲回拉占 " + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%（重度甩飞 " + (sevRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），小幅降低灵敏度有助于把急停刹稳。");
                 }
-                else if (revRate >= 0.16)
+                else if (revRate >= 0.15)
                 {
-                    delta -= 4.0;
-                    sa.reasons.Add("存在一定过冲回拉（" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），可尝试小幅调低灵敏度 3%~6% 观察急停是否更干脆。");
-                }
-
-                // 2. Micro-jitter / twitchiness pushes sens DOWN
-                if (jitterRate >= 0.16 || (twitchRate >= 0.30 && tensionIdx >= 48))
-                {
-                    delta -= 4.0;
-                    sa.reasons.Add("慢速微调微颤或点按瞬时偏移偏明显，当前灵敏度在精细锁点时容错率略低，适度放慢（拉长 cm/360°）能明显提高准星稳定感。");
+                    delta -= 3.5;
+                    sa.reasons.Add("物理归一化后的明显过冲率偏高（" + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），可尝试微降 3%~5% 观察刹车是否更干脆。");
                 }
 
-                // 3. Curved path + overshoot pushes sens DOWN
-                if (medEff < 0.84 && revRate >= 0.14)
+                if (jitterRate >= 0.15 || (twitchRate >= 0.32 && tensionIdx >= 52))
                 {
-                    delta -= 3.0;
-                    sa.reasons.Add("路径直度偏低（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）且伴随回拉，说明高速拉动时对准星控制力略吃力。");
+                    delta -= 3.5;
+                    sa.reasons.Add("物理尺度下的慢速微颤（" + (jitterRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）或点按压抖偏明显，适度拉长 cm/360° 能提升精细微调容错。");
                 }
 
-                // 4. Ultra-controlled & low overshoot but sluggish tempo pushes sens UP slightly
-                if (medDur >= 455.0 && revRate <= 0.14 && medEff >= 0.87 && jitterRate < 0.14)
+                // --- Symmetric Upward signals (strong control headroom + sluggish tempo / low cm360) ---
+                if (revRate <= 0.10 && jitterRate <= 0.11)
                 {
-                    double boost = (cm360 >= 46.0 || cm360 == 0.0) ? 6.5 : 4.5;
-                    delta += boost;
-                    sa.reasons.Add("你的弹道极直（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）且过冲很少，但单次定位耗时偏长（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），说明控枪余量充足，可以尝试小幅调高灵敏度以提升大角度拉枪与转火速度。");
-                }
-                else if (medDur >= 510.0 && revRate <= 0.18 && jitterRate < 0.12)
-                {
-                    delta += 3.5;
-                    sa.reasons.Add("单次拉枪耗时偏慢（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），如果实战中觉得转身或大范围拉枪偏沉，可在适配区间上限尝试微调提速。");
+                    if (medDur >= 435.0)
+                    {
+                        delta += 6.5;
+                        sa.reasons.Add("你的急停非常稳（明显过冲仅 " + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%、微颤低），但单次定位偏慢（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），控枪余量充足，可小幅调高灵敏度加快拉枪与转火节奏！");
+                    }
+                    else if (medDur >= 375.0 && (cm360 >= 40.0 || cm360 == 0.0))
+                    {
+                        delta += 4.5;
+                        sa.reasons.Add("急停与微调控制扎实（直度 " + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%、过冲仅 " + (revRate * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），节奏仍有提速空间（" + medDur.ToString("0", CultureInfo.InvariantCulture) + " ms），可尝试在适配区间上限小幅加快灵敏度。");
+                    }
+                    else if (cm360 >= 50.0 && medEff >= 0.90)
+                    {
+                        delta += 4.5;
+                        sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于较低臂流且你的控枪极稳（直度 " + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%），若实战大角度转火吃力，完全有余量小幅提速。");
+                    }
                 }
 
-                // Soft guardrails for extreme cm/360
-                if (cm360 > 0 && cm360 < 18.0 && delta >= 0)
+                // Symmetric physical cm/360 guardrails
+                if (cm360 > 0 && cm360 < 19.0 && delta >= 0)
                 {
-                    delta -= 5.0;
+                    delta -= 4.5;
                     sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极高灵敏度区间，小幅降敏通常能显著提升长距离稳定度。");
                 }
-                else if (cm360 > 68.0 && delta <= 0)
+                else if (cm360 > 62.0 && delta <= 0)
                 {
-                    delta += 4.0;
-                    sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极低臂流灵敏度，如遇到多角度切靶或近身跟枪吃力，可适度加快。");
+                    delta += 4.5;
+                    sa.reasons.Add("当前 " + cm360.ToString("0.0", CultureInfo.InvariantCulture) + " cm/360° 属于极低臂流灵敏度，如遇到多角度切靶或近身拉枪吃力，可适度加快。");
                 }
+            }
 
+            if (r.samples >= 25)
+            {
                 // Multi-session cross-check if history has >= 2 distinct sensitivities
                 if (sa.history.Count >= 2)
                 {
@@ -2777,23 +2824,23 @@ namespace AimTrace
                 {
                     sa.direction = "lower";
                     sa.directionLabel = "建议小幅调低 " + Math.Abs(deltaInt) + "%（提升控枪稳定）";
-                    sa.summary = "基于本轮轨迹中的过冲/微颤特征，建议尝试把灵敏度小幅下调约 " + Math.Abs(deltaInt) + "%，并在同一场景连续打 3~5 轮对比直度与回拉变化。";
+                    sa.summary = "基于 DPI " + dpi + " 物理归一化后的过冲/微颤特征，建议尝试把灵敏度小幅下调约 " + Math.Abs(deltaInt) + "%，并在同一场景连续打 3~5 轮对比变化。";
                 }
                 else if (deltaInt > 0)
                 {
                     sa.direction = "higher";
-                    sa.directionLabel = "可尝试小幅调高 +" + deltaInt + "%（释放定位速度）";
-                    sa.summary = "你的控枪精度与稳度余量非常充足，但定位节奏偏保守；可尝试把灵敏度小幅上调约 " + deltaInt + "%，在保持直度的同时加快转身与拉枪效率。";
+                    sa.directionLabel = "可尝试小幅调高 +" + deltaInt + "%（释放定位/转火速度）";
+                    sa.summary = "你在当前灵敏度下的控枪稳度余量非常充足，但拉枪或变向速度偏保守；可尝试把灵敏度小幅上调约 " + deltaInt + "%，在保持精度的同时释放爆发效率。";
                 }
                 else
                 {
                     sa.direction = "keep";
                     sa.directionLabel = "当前灵敏度非常契合（保持即可）";
-                    sa.summary = "你当前的灵敏度在精度、急停与节奏之间已经达到很好的平衡！无需频繁大改灵敏度，在下方 ±8% 适配区间内随当日手感微调即可。";
+                    sa.summary = "你当前的灵敏度在精度、急停与节奏之间已经达到很好的平衡（已按 DPI " + dpi + " 物理归一化验证）！无需频繁大改灵敏度，在下方 ±8% 适配区间内随当日手感微调即可。";
                 }
 
                 if (sa.reasons.Count == 0)
-                    sa.reasons.Add("本轮路径直度（" + (medEff * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%）、过冲控制与手部松弛度都落在健康平衡带，说明当前灵敏度与你的发力习惯契合度很高。");
+                    sa.reasons.Add("按 DPI " + dpi + " 物理归一化校验：本轮控枪稳度、急停与手部松弛度均落在健康平衡带，说明当前灵敏度与你的发力习惯契合度很高。");
             }
 
             if (sens > 0)

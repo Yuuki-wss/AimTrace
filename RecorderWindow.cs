@@ -547,7 +547,7 @@ namespace AimTrace
 
             var footerHint = new Label
             {
-                Text = "AimTrace v2.6 · 点击/跟枪双模式独立六维 · 即时出报告 · 最佳项目前 X%",
+                Text = "AimTrace v2.7 · DPI 物理归一化 · 扫转/跟枪识别 · 同项目抗假疲劳",
                 UseMnemonic = false,
                 Font = new Font("Microsoft YaHei UI", 8.2f),
                 ForeColor = Theme.TextDim,
@@ -902,6 +902,14 @@ namespace AimTrace
                 statusPill.SetState("正在录制 " + active.Keys.Select(Games.Label).First(), Theme.Emerald, Color.FromArgb(10, 46, 36), Color.FromArgb(16, 128, 92), Color.FromArgb(167, 243, 208));
                 activityDetail.Text = "正在记录 " + activeNames + " · 可随时点击「即时生成报告」边打边看，录制不中断";
                 tray.Text = "AimTrace · 正在录制";
+
+                // Warn new users clearly if game has been running >= 15s with 0 samples (typical Admin/UIPI mismatch!)
+                var zeroRec = active.Values.FirstOrDefault(r => r.Samples == 0 && (DateTime.Now - r.StartedAt).TotalSeconds >= 15.0);
+                if (zeroRec != null && !saving && string.IsNullOrEmpty(saveStatus.Text))
+                {
+                    saveStatus.Text = "提示：已检测到 " + Games.Label(zeroRec.Game) + " 但尚未收到鼠标输入（若游戏以管理员运行，请右键以管理员运行 AimTrace）";
+                    saveStatus.ForeColor = Theme.Amber;
+                }
             }
             else if (failed.Count > 0)
             {

@@ -18,9 +18,11 @@ namespace AimTrace
         {
             if (string.IsNullOrWhiteSpace(process)) return null;
             string p = process.Trim().ToLowerInvariant();
-            if (p == "fpsaimtrainer" || p == "fpsaimtrainer-win64-shipping" || p.StartsWith("fpsaimtrainer-"))
+            if (p == "fpsaimtrainer" || p == "fpsaimtrainer-win64-shipping" || p.StartsWith("fpsaimtrainer-") || p == "kovaaks" || p.StartsWith("kovaaks-"))
                 return Game.KovaaKs;
-            if (p == "aimlab" || p == "aimlabs" || p == "aimlab_tb" || p.StartsWith("aimlab_"))
+            if (p == "aimlab" || p == "aimlabs" || p == "aim lab" || p == "aimlab_tb" ||
+                p.StartsWith("aimlab_") || p.StartsWith("aimlab-") || p.StartsWith("aimlabs_") || p.StartsWith("aimlabs-") ||
+                p == "aimlabclient" || p == "aimlabsclient")
                 return Game.Aimlabs;
             return null;
         }
@@ -94,12 +96,16 @@ namespace AimTrace
             {
                 try
                 {
-                    if (SessionId >= 0 && proc.SessionId != SessionId) continue;
+                    // Check process name BEFORE SessionId: elevated (Admin) games throw AccessDenied on proc.SessionId
+                    // from a non-elevated AimTrace, which previously hid the game completely!
                     Game? g = Games.Identify(proc.ProcessName);
-                    if (g.HasValue)
+                    if (!g.HasValue) continue;
+                    try
                     {
-                        found[proc.Id] = g.Value;
+                        if (SessionId >= 0 && proc.SessionId != SessionId) continue;
                     }
+                    catch { }
+                    found[proc.Id] = g.Value;
                 }
                 catch { }
                 finally

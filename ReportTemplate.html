@@ -583,6 +583,10 @@
       <h2 id="scoreSectionTitle" class="section-title">📊 六维专项表现（相对个人历史最佳）</h2>
       <span id="scoreSectionSub" class="section-sub">以你历史最好的一次六维为 100% 基准 · 发挥一半 = 50%，更强 = 125% 并自动成为下次 100% 新标准</span>
     </div>
+    <div id="projectScopeBar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border)">
+      <span id="projectScopeNote" style="font-size:12.4px;color:var(--muted)"></span>
+      <div id="projectSwitchPills" style="display:inline-flex;gap:6px;flex-wrap:wrap"></div>
+    </div>
     <div id="scoreGrid" class="scores-grid"></div>
   </section>
 
@@ -948,6 +952,7 @@ themeBtn.addEventListener('click', () => {
 byId('sourceMeta').textContent = [
   data.source,
   data.recordedAt,
+  data.normalizedDpi ? ('DPI ' + data.normalizedDpi + ' 物理归一化') : '',
   num(data.samples) + ' 条原生样本',
   data.usefulShots + ' 次有效定位'
 ].filter(Boolean).join('  ·  ');
@@ -1001,21 +1006,118 @@ requestAnimationFrame(() => {
 
 byId('heroTitle').textContent = data.bestProjectPraise || data.styleLabel || '综合瞄准水平估算';
 byId('heroDesc').textContent = data.percentileSub || data.bestProjectDetail || data.styleDesc || '';
+let activeRadarItems = data.scoreItems || [];
+
+function renderScoreCards(items, styleKey, viewMeta) {
+  activeRadarItems = items || [];
+  if (styleKey === 'tracking') {
+    byId('kpiClicksLbl').textContent = '长按追踪占比';
+    byId('kpiClicks').textContent = (((viewMeta.holdMoveRatio || 0)) * 100).toFixed(1) + '%';
+    byId('kpiEffLbl').textContent = '跟枪平滑指数';
+    byId('kpiEff').textContent = (viewMeta.smoothnessIndex || 0).toFixed(1);
+    byId('kpiDurLbl').textContent = '目标变向衔接';
+    byId('kpiDur').textContent = (viewMeta.trackingReversals || 0) + ' 次 (' + (viewMeta.trackingCleanRevPct || 0).toFixed(0) + '% 流畅)';
+    byId('scoreSectionTitle').textContent = '📊 动态跟枪专属六维（相对跟枪历史最佳）';
+    byId('scoreSectionSub').textContent = '已切换为跟枪专属六维，仅对比你的历史最佳跟枪 PB（与静态点射 PB 完全隔离）';
+  } else {
+    byId('kpiClicksLbl').textContent = '有效定位 / 点击';
+    byId('kpiClicks').textContent = num(viewMeta.usefulShots) + ' / ' + num(viewMeta.clicks);
+    byId('kpiEffLbl').textContent = '路径直度中位数';
+    byId('kpiEff').textContent = pct(viewMeta.medianEfficiency);
+    byId('kpiDurLbl').textContent = '移动到点击 · 中位数';
+    byId('kpiDur').textContent = num(viewMeta.medianDurationMs, ' ms');
+    byId('scoreSectionTitle').textContent = styleKey === 'target_switching'
+      ? '📊 扫转 / 目标切换六维表现（相对历史最佳）'
+      : '📊 点击 / 切靶六维表现（相对点击历史最佳）';
+    byId('scoreSectionSub').textContent = '以你历史最好的一次六维为 100% 基准 · 发挥一半 = 50%，更强 = 125% 并自动成为下次 100% 新标准';
+  }
+
+  const scoreGrid = byId('scoreGrid');
+  scoreGrid.innerHTML = '';
+  for (const item of activeRadarItems) {
+    const pv = item.pbPct != null ? item.pbPct : 100;
+    const col = pbColor(pv);
+    const bg = pbBg(pv);
+    const barPct = Math.min(100, Math.max(4, (pv / 130) * 100));
+    const pbMarkPos = (100 / 130) * 100;
+    const pillText = data.pbIsFirstSession
+      ? '首次基准'
+      : (item.isNewPb ? ('🔥 +' + (pv - 100) + '% 新纪录') : (pv === 100 ? '持平巅峰' : ('-' + (100 - pv) + '%')));
+
+    const card = document.createElement('article');
+    card.className = 'score-card';
+    if (item.isNewPb) card.style.borderColor = 'rgba(16,185,129,.55)';
+    card.innerHTML = `
+      <div class="score-card-top">
+        <div>
+          <div class="score-name"></div>
+          <div class="score-sub"></div>
+        </div>
+        <div class="score-num-wrap">
+          <span class="score-num" style="color:${col}">${pv}%</span>
+          <span class="grade-pill" style="background:${bg};color:${col}">${pillText}</span>
+        </div>
+      </div>
+      <div class="bar-track" title="竖线为个人历史最佳 100% 基准">
+        <div class="bar-fill" style="width:${barPct.toFixed(1)}%;background:${col}"></div>
+        <div class="pb-tick" style="left:${pbMarkPos.toFixed(1)}%"></div>
+      </div>
+      <div class="score-metric-row"><span></span><b></b></div>
+      <div class="score-desc"></div>
+    `;
+    card.querySelector('.score-name').textContent = item.name;
+    card.querySelector('.score-sub').textContent = item.subtitle + ' · ' + (item.pbDeltaText || '');
+    card.querySelector('.score-metric-row span').textContent = item.metricLabel;
+    card.querySelector('.score-metric-row b').textContent = item.metricValue;
+    card.querySelector('.score-desc').textContent = item.summary;
+    scoreGrid.append(card);
+  }
+  if (typeof drawRadar === 'function') drawRadar();
+}
+
 byId('kpiDuration').textContent = elapsed(data.durationMs || 0);
-if (data.styleKey === 'tracking') {
-  byId('kpiClicksLbl').textContent = '长按追踪占比';
-  byId('kpiClicks').textContent = ((data.holdMoveRatio || 0) * 100).toFixed(1) + '%';
-  byId('kpiEffLbl').textContent = '跟枪平滑指数';
-  byId('kpiEff').textContent = (data.smoothnessIndex || 0).toFixed(1);
-  byId('kpiDurLbl').textContent = '目标变向衔接';
-  byId('kpiDur').textContent = (data.trackingReversals || 0) + ' 次 (' + (data.trackingCleanRevPct || 0).toFixed(0) + '% 流畅)';
-  byId('scoreSectionTitle').textContent = '📊 动态跟枪专属六维（相对跟枪历史最佳）';
-  byId('scoreSectionSub').textContent = '已切换为跟枪专属六维，仅对比你的历史最佳跟枪 PB（与静态点射 PB 完全隔离）';
-} else {
-  byId('kpiClicks').textContent = num(data.usefulShots) + ' / ' + num(data.clicks);
-  byId('kpiEff').textContent = pct(data.medianEfficiency);
-  byId('kpiDur').textContent = num(data.medianDurationMs, ' ms');
-  byId('scoreSectionTitle').textContent = '📊 点击 / 切靶六维表现（相对点击历史最佳）';
+renderScoreCards(data.scoreItems || [], data.styleKey, data);
+
+// Project Scope Banner & Interactive Per-Project Radar Switcher (isolates mixed playlists!)
+const scopeBar = byId('projectScopeBar');
+const scopeNote = byId('projectScopeNote');
+const switchPills = byId('projectSwitchPills');
+const viewProjects = (data.comparison && data.comparison.projects ? data.comparison.projects : []).filter(p => p.radarView && p.radarView.scoreItems && p.radarView.scoreItems.length);
+if (data.primaryScopeLabel || viewProjects.length >= 2) {
+  scopeBar.style.display = 'flex';
+  scopeNote.textContent = data.primaryScopeLabel || '';
+  if (viewProjects.length >= 2) {
+    let activeKey = data.primaryProjectKey || viewProjects[0].projectKey;
+    function renderSwitchPills() {
+      switchPills.innerHTML = '';
+      for (const p of viewProjects) {
+        const rv = p.radarView;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        const isAct = p.projectKey === activeKey;
+        btn.style.padding = '5px 11px';
+        btn.style.fontSize = '12px';
+        btn.style.borderRadius = '999px';
+        if (isAct) {
+          btn.style.background = 'var(--cyan-soft)';
+          btn.style.borderColor = 'var(--cyan)';
+          btn.style.color = 'var(--cyan)';
+          btn.style.fontWeight = '750';
+        }
+        const tag = rv.styleKey === 'tracking' ? '跟枪' : (rv.styleKey === 'target_switching' ? '扫转' : '点射');
+        btn.textContent = (p.projectKey === data.primaryProjectKey ? '★ ' : '') + (p.cleanName || p.projectName) + ' (' + tag + ')';
+        btn.onclick = () => {
+          activeKey = p.projectKey;
+          scopeNote.textContent = '正在查看【' + (p.cleanName || p.projectName) + '】独立六维（紧张度 ' + rv.tensionIndex + ' · ' + (rv.fatigueNote || '同项目内抗假疲劳') + '）';
+          renderScoreCards(rv.scoreItems, rv.styleKey, rv);
+          renderSwitchPills();
+        };
+        switchPills.append(btn);
+      }
+    }
+    renderSwitchPills();
+  }
 }
 
 const pbModePrefix = data.styleKey === 'tracking' ? '跟枪专属基准 · ' : '点击基准 · ';
@@ -1026,47 +1128,6 @@ if (data.pbIsFirstSession) {
   byId('pbRadarNote').style.color = 'var(--emerald)';
 } else {
   byId('pbRadarNote').textContent = pbModePrefix + '虚线 = 历史最佳 (100%) · 已追踪 ' + (data.pbSessionsCount || 1) + ' 次同模式训练';
-}
-
-// Render 6-Project PB-Relative Cards (100% = previous PB, >100% = New PB!)
-const scoreGrid = byId('scoreGrid');
-for (const item of (data.scoreItems || [])) {
-  const pv = item.pbPct != null ? item.pbPct : 100;
-  const col = pbColor(pv);
-  const bg = pbBg(pv);
-  const barPct = Math.min(100, Math.max(4, (pv / 130) * 100));
-  const pbMarkPos = (100 / 130) * 100; // 76.9% mark on track = 100% PB!
-  const pillText = data.pbIsFirstSession
-    ? '首次基准'
-    : (item.isNewPb ? ('🔥 +' + (pv - 100) + '% 新纪录') : (pv === 100 ? '持平巅峰' : ('-' + (100 - pv) + '%')));
-
-  const card = document.createElement('article');
-  card.className = 'score-card';
-  if (item.isNewPb) card.style.borderColor = 'rgba(16,185,129,.55)';
-  card.innerHTML = `
-    <div class="score-card-top">
-      <div>
-        <div class="score-name"></div>
-        <div class="score-sub"></div>
-      </div>
-      <div class="score-num-wrap">
-        <span class="score-num" style="color:${col}">${pv}%</span>
-        <span class="grade-pill" style="background:${bg};color:${col}">${pillText}</span>
-      </div>
-    </div>
-    <div class="bar-track" title="竖线为个人历史最佳 100% 基准">
-      <div class="bar-fill" style="width:${barPct.toFixed(1)}%;background:${col}"></div>
-      <div class="pb-tick" style="left:${pbMarkPos.toFixed(1)}%"></div>
-    </div>
-    <div class="score-metric-row"><span></span><b></b></div>
-    <div class="score-desc"></div>
-  `;
-  card.querySelector('.score-name').textContent = item.name;
-  card.querySelector('.score-sub').textContent = item.subtitle + ' · ' + (item.pbDeltaText || '');
-  card.querySelector('.score-metric-row span').textContent = item.metricLabel;
-  card.querySelector('.score-metric-row b').textContent = item.metricValue;
-  card.querySelector('.score-desc').textContent = item.summary;
-  scoreGrid.append(card);
 }
 
 // Render Per-Project Round Comparison & Cross-Session Progress
@@ -2027,7 +2088,7 @@ function cssVar(name) {
 function drawRadar() {
   const canvas = byId('radar');
   const { ctx, width, height } = getCtx(canvas);
-  const items = data.scoreItems || [];
+  const items = (activeRadarItems && activeRadarItems.length) ? activeRadarItems : (data.scoreItems || []);
   if (!items.length) return;
 
   const cx = width / 2;
